@@ -1532,15 +1532,17 @@ manage(Window w, XWindowAttributes *wa)
   if (selmon->lt[selmon->sellt]->arrange == NULL)
     c->isfloating = 1;
 #endif
-	if (c->x + WIDTH(c) > c->mon->wx + c->mon->ww)
-		c->x = c->mon->wx + c->mon->ww - WIDTH(c);
-	if (c->y + HEIGHT(c) > c->mon->wy + c->mon->wh)
-		c->y = c->mon->wy + c->mon->wh - HEIGHT(c);
-  if (strcmp(c->name, "flameshot") != 0) {
+	/* Flameshot's capture overlay must keep its exact monitor geometry. */
+	int isflameshot = strcmp(c->name, "flameshot") == 0;
+	if (!isflameshot) {
+		if (c->x + WIDTH(c) > c->mon->wx + c->mon->ww)
+			c->x = c->mon->wx + c->mon->ww - WIDTH(c);
+		if (c->y + HEIGHT(c) > c->mon->wy + c->mon->wh)
+			c->y = c->mon->wy + c->mon->wh - HEIGHT(c);
     c->x = MAX(c->x, c->mon->wx);
     c->y = MAX(c->y, c->mon->wy);
   }
-	c->bw = borderpx;
+	c->bw = isflameshot ? 0 : borderpx;
 
 	wc.border_width = c->bw;
 	XConfigureWindow(dpy, w, CWBorderWidth, &wc);
@@ -1550,7 +1552,7 @@ manage(Window w, XWindowAttributes *wa)
 	updatesizehints(c);
 	updatewmhints(c);
 #if CENTER_NEW_FLOATING_WINDOWS && !NEW_WINDOWS_APPEAR_UNDER_CURSOR
-  if (!c->isfullscreen) {
+  if (!c->isfullscreen && !isflameshot) {
     c->x = c->mon->wx + (c->mon->ww - WIDTH(c)) / 2;
     c->y = c->mon->wy + (c->mon->wh - HEIGHT(c)) / 2;
     /* Keep centered floating windows wholly inside the usable area. */
@@ -1575,7 +1577,7 @@ manage(Window w, XWindowAttributes *wa)
 	/* floating layout: give a new window its own free slot on the canvas.
 	 * A fullscreen client is not a canvas window: setfullscreen() already made
 	 * it monitor-sized, and a float slot would shrink it back to 75%x78%. */
-	if (c->mon == selmon && curlayout(selmon)->arrange == NULL && !trans && !c->isfixed && !c->isfullscreen) {
+	if (c->mon == selmon && curlayout(selmon)->arrange == NULL && !trans && !c->isfixed && !c->isfullscreen && !isflameshot) {
 		Client *o;
 		for (o = c->mon->clients; o; o = o->next)
 			if ((o->tags & c->tags) && !o->fslot && !o->isfullscreen && !o->is_pinned)
@@ -2047,7 +2049,7 @@ restack(Monitor *m)
 	}
 #if BAR_ALWAYS_ON_TOP 
   else {
-    if (m->sel && m->sel->isfullscreen)
+    if (m->sel && (m->sel->isfullscreen || strcmp(m->sel->name, "flameshot") == 0))
       return;
     wc.stack_mode = Below;
     wc.sibling = m->barwin;
@@ -2072,7 +2074,7 @@ restack(Monitor *m)
   }
 #endif
 	/* Keep the status bar above floating windows too, but never above fullscreen. */
-	if (!m->sel || !m->sel->isfullscreen)
+	if (!m->sel || (!m->sel->isfullscreen && strcmp(m->sel->name, "flameshot") != 0))
 		XRaiseWindow(dpy, m->barwin);
 	XSync(dpy, False);
 	while (XCheckMaskEvent(dpy, EnterWindowMask, &ev));
