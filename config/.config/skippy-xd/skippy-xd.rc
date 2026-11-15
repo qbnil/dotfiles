@@ -31,17 +31,19 @@ keysSelect = Return space
 keysCancel = Escape
 
 # Every preview gets a one-key jump marker (a, b, c, ...) assigned left to
-# right; h/j/k/l (navigation) and n/p (next/previous) are skipped. Press a
+# right; h/j/k/l (navigation), n/p (next/previous), and q (close) are skipped. Press a
 # marker to jump straight to that window and its tag, without navigating to it
-# first. Digits 1-9 are added only when there are more than 20 windows.
+# first. Shift+marker closes that window without leaving the switcher.
+# Pale, neutral labels identify Switch and Close. The minimal X in the
+# upper-right corner also closes the preview's window. Q closes the currently
+# highlighted window. Digits 1-9 are added after the available letters.
 
 # Upstream binds 1=iconify, 2=shade, 3=close here. In vxwm those digits are
 # tag shortcuts and are easy to hit by accident, which made windows vanish
-# while the switcher was open. Disable those actions; assign keys here if
-# you want them back (for example: keysIconify = i).
+# while the switcher was open. Keep iconify/shade disabled; use Q for close.
 keysIconify =
 keysShade =
-keysClose =
+keysClose = q
 
 [highlight]
 # Keep the upstream white overlay on the preview under the pointer, but drop

@@ -60,6 +60,8 @@ struct _clientwin_t {
 	bool multiselect;
 	bool damaged;
 	bool mapped;
+	bool close_hover;
+	bool close_pressed;
 
 	bool zombie;
 	/// @brief Whether this activation parked this window off-screen (it was

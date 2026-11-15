@@ -131,6 +131,29 @@ wm_send_clientmsg_ewmh_root(session_t *ps, Window wid, Atom msg_type,
 
 static inline void
 wm_close_window_ewmh(session_t *ps, Window wid) {
+	/* Minimal WMs such as vxwm do not implement _NET_CLOSE_WINDOW.
+	 * Only use it when advertised; otherwise ask the application directly.
+	 * Never force-kill a client that cannot accept a polite close request. */
+	Atom *supported = NULL;
+	Atom actual_type;
+	int actual_format;
+	unsigned long count = 0, remaining;
+	bool can_close = false;
+	if (XGetWindowProperty(ps->dpy, ps->root,
+			XInternAtom(ps->dpy, "_NET_SUPPORTED", False), 0, 8192,
+			False, XA_ATOM, &actual_type, &actual_format, &count,
+			&remaining, (unsigned char **)&supported) == Success
+			&& actual_type == XA_ATOM && actual_format == 32) {
+		for (unsigned long i = 0; i < count; i++)
+			if (supported[i] == _NET_CLOSE_WINDOW)
+				can_close = true;
+	}
+	if (supported)
+		XFree(supported);
+	if (!can_close) {
+		wm_close_window_icccm(ps, wid);
+		return;
+	}
 	long data[] = { CurrentTime, 2 };
 	wm_send_clientmsg_ewmh_root(ps, wid, _NET_CLOSE_WINDOW,
 			sizeof(data) / sizeof(data[0]), data);

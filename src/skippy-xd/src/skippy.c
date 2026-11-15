@@ -974,6 +974,15 @@ count_clients(MainWin *mw)
 		}
 		else {
 			dlist *tmp = iter->next;
+			mw->layout_dirty = true;
+			/* Drop every borrowed pointer before freeing the closed client. */
+			if (mw->client_to_focus == cw)
+				mw->client_to_focus = NULL;
+			if (mw->client_to_focus_on_cancel == cw)
+				mw->client_to_focus_on_cancel = NULL;
+			dlist *node = dlist_find_data(mw->focuslist, cw);
+			if (node)
+				mw->focuslist = dlist_remove(node);
 			clientwin_destroy((ClientWin *) iter->data, True);
 			mw->clients = dlist_remove(iter);
 			iter = tmp;
@@ -1942,36 +1951,12 @@ preview_watchdog_start(session_t *ps)
 }
 
 static void
-skippy_activate(MainWin *mw, Window leader)
+skippy_layout(MainWin *mw, Window leader)
 {
 	session_t *ps = mw->ps;
-	mainwin_update(mw);
-
-	mw->client_to_focus = NULL;
-
-	count_and_filter_clients(mw);
-
-	// vxwm keeps windows on inactive tags unmapped, so their contents are
-	// gone and they would only show as fallback icons. Park them off-screen
-	// (and make them override-redirect so the WM maps them) so live previews
-	// can be captured for every workspace. Clients repaint asynchronously;
-	// XDamage updates their previews when they do.
-	//
-	// The watchdog is started first: if skippy-xd crashes while a window is
-	// parked, the window would stay override-redirect and invisible to the WM.
-	preview_watchdog_start(ps);
-	foreach_dlist(mw->clientondesktop) {
-		clientwin_force_map((ClientWin *) iter->data);
-	}
-	XFlush(ps->dpy);
-
-	foreach_dlist(mw->clients) {
-		ClientWin *cw = iter->data;
-		clientwin_update3(cw);
-		cw->paneltype = wm_identify_panel(ps, cw->wid_client);
-		if (cw->paneltype == WINTYPE_PANEL || cw->paneltype == WINTYPE_DESKTOP)
-			clientwin_update2(cw);
-	}
+	mw->layout_dirty = false;
+	dlist_free(mw->focuslist);
+	mw->focuslist = NULL;
 
 	if (ps->o.mode == PROGMODE_PAGING) {
 		if (ps->o.pagingOnCurrentMonitor)
@@ -2053,6 +2038,53 @@ skippy_activate(MainWin *mw, Window leader)
 		clientwin_prepmove(cw);
 		clientwin_move(cw, 1, 0, 0, 0);
 	}
+}
+
+static void
+skippy_activate(MainWin *mw, Window leader)
+{
+	session_t *ps = mw->ps;
+	mainwin_update(mw);
+	mw->client_to_focus = NULL;
+	count_and_filter_clients(mw);
+	/* Park inactive-tag windows only on initial activation, not on reflow. */
+	preview_watchdog_start(ps);
+	foreach_dlist(mw->clientondesktop) {
+		clientwin_force_map((ClientWin *) iter->data);
+	}
+	XFlush(ps->dpy);
+	foreach_dlist(mw->clients) {
+		ClientWin *cw = iter->data;
+		clientwin_update3(cw);
+		cw->paneltype = wm_identify_panel(ps, cw->wid_client);
+		if (cw->paneltype == WINTYPE_PANEL || cw->paneltype == WINTYPE_DESKTOP)
+			clientwin_update2(cw);
+	}
+	skippy_layout(mw, leader);
+}
+
+static void
+skippy_reflow(MainWin *mw)
+{
+	ClientWin *selected = mw->client_to_focus;
+	ClientWin *cancel = mw->client_to_focus_on_cancel;
+	foreach_dlist(mw->clientondesktop) {
+		ClientWin *cw = iter->data;
+		cw->focused = false;
+		cw->close_hover = false;
+		cw->close_pressed = false;
+	}
+	skippy_layout(mw, None);
+	if (selected)
+		mw->client_to_focus = selected;
+	mw->client_to_focus_on_cancel = cancel;
+	/* Restore the entire background, including old title/shortcut positions. */
+	XClearWindow(mw->ps->dpy, mw->window);
+	anime(mw, 1);
+	if (mw->client_to_focus)
+		focus_miniw(mw->ps, mw->client_to_focus);
+	mainwin_render_borders(mw);
+	XFlush(mw->ps->dpy);
 }
 
 /**
@@ -2563,6 +2595,7 @@ mainloop(session_t *ps, bool activate_on_start) {
 			}
 			else if (mw && ev.type == DestroyNotify) {
 				printfdf(false, "(): else if (ev.type == DestroyNotify) {");
+				int previous_count = dlist_len(mw->clientondesktop);
 				count_and_filter_clients(ps->mainwin);
 				if (!mw->clientondesktop) {
 					printfdf(false, "(): Last client window destroyed/unmapped, "
@@ -2570,6 +2603,9 @@ mainloop(session_t *ps, bool activate_on_start) {
 					die = true;
 					mw->client_to_focus = NULL;
 				}
+				else if (previous_count != dlist_len(mw->clientondesktop)
+						&& ps->o.mode != PROGMODE_PAGING)
+					skippy_reflow(mw);
 			}
 			else if (!mw && (ev.type == ConfigureNotify || ev.type == PropertyNotify)) {
 				printfdf(false,
@@ -2706,6 +2742,17 @@ mainloop(session_t *ps, bool activate_on_start) {
 						processing = false;
 					}
 				}
+			}
+		}
+
+		/* Client lists can also be refreshed by MapNotify before DestroyNotify
+		 * is processed. Remember removals at their source, not just per event. */
+		if (mw && mw->layout_dirty && !die && ps->o.mode != PROGMODE_PAGING) {
+			if (mw->clientondesktop)
+				skippy_reflow(mw);
+			else {
+				mw->client_to_focus = NULL;
+				die = true;
 			}
 		}
 

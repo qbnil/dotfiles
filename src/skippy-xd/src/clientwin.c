@@ -316,7 +316,9 @@ clientwin_create(MainWin *mw, Window client) {
 
 	// Listen to events on the window. We don't want to miss any changes so
 	// this is to be done as early as possible
-	//XSelectInput(cw->mainwin->ps->dpy, cw->src.window, SubstructureNotifyMask | StructureNotifyMask);
+	/* Observe real client destruction so the overview can remove and reflow
+	 * previews immediately, including clients without a reparenting WM. */
+	XSelectInput(cw->mainwin->ps->dpy, cw->src.window, StructureNotifyMask);
 
 	return cw;
 
@@ -702,6 +704,76 @@ clientwin_destroy(ClientWin *cw, bool destroyed) {
 	free(cw);
 }
 
+/* Keep the drawing and hit-test geometry identical, including small previews. */
+static bool
+clientwin_close_rect(ClientWin *cw, XRectangle *r) {
+	if (cw->paneltype != WINTYPE_WINDOW || cw->mode == CLIDISP_DESKTOP
+			|| cw->mainwin->ps->o.mode == PROGMODE_PAGING
+			|| cw->mini.width < 56 || cw->mini.height < 36)
+		return false;
+	*r = (XRectangle) { .x = cw->mini.width - 38, .y = 8,
+		.width = 30, .height = 26 };
+	return true;
+}
+
+static bool
+clientwin_close_hit(ClientWin *cw, int x, int y) {
+	XRectangle r;
+	return clientwin_close_rect(cw, &r) && x >= r.x && y >= r.y
+		&& x < r.x + r.width && y < r.y + r.height;
+}
+
+static void
+clientwin_draw_controls(ClientWin *cw) {
+	MainWin *mw = cw->mainwin;
+	session_t *ps = mw->ps;
+	XRectangle r;
+	if (!cw->destination || !clientwin_close_rect(cw, &r))
+		return;
+	XRenderColor neutral = { 0x1111, 0x1111, 0x1111, 0x9999 };
+	XRenderColor white = { 0xdddd, 0xdddd, 0xdddd, 0xffff };
+	if (cw->close_hover) {
+		XRenderColor hover = { 0xffff, 0xffff, 0xffff, 0x3333 };
+		XRenderFillRectangle(ps->dpy, PictOpOver, cw->destination, &hover,
+				r.x, r.y, r.width, r.height);
+	}
+	/* A vector X stays crisp and works independently of the configured font. */
+	for (int i = 0; i < 10; i++) {
+		XRenderFillRectangle(ps->dpy, PictOpOver, cw->destination,
+				&white, r.x + 10 + i, r.y + 8 + i, 2, 2);
+		XRenderFillRectangle(ps->dpy, PictOpOver, cw->destination,
+				&white, r.x + 19 - i, r.y + 8 + i, 2, 2);
+	}
+	if (!cw->tooltip || !cw->quick_label[0])
+		return;
+	/* Labels are baked into the preview, not just the optional title tooltip. */
+	char jump[24], close[32];
+	snprintf(jump, sizeof jump, "%s  Switch", cw->quick_label);
+	snprintf(close, sizeof close, "Shift+%s  Close", cw->quick_label);
+	XftFont *font = cw->tooltip->font;
+	XGlyphInfo je, ce;
+	XftTextExtentsUtf8(ps->dpy, font, (FcChar8 *)jump, strlen(jump), &je);
+	XftTextExtentsUtf8(ps->dpy, font, (FcChar8 *)close, strlen(close), &ce);
+	int height = font->ascent + font->descent + 10;
+	int jw = je.xOff + 18, cw_width = ce.xOff + 18;
+	if (jw + cw_width + 24 > cw->mini.width || height + 48 > cw->mini.height)
+		return; /* The title still contains both shortcuts on tiny previews. */
+	int y = cw->mini.height - height - 8;
+	/* One understated, borderless information strip instead of colored badges. */
+	XRenderFillRectangle(ps->dpy, PictOpOver, cw->destination, &neutral,
+			8, y, jw + cw_width + 8, height);
+	XftDraw *draw = XftDrawCreate(ps->dpy, cw->pixmap, mw->visual, mw->colormap);
+	XftColor color;
+	if (XftColorAllocValue(ps->dpy, mw->visual, mw->colormap, &white, &color)) {
+		XftDrawStringUtf8(draw, &color, font, 17, y + 5 + font->ascent,
+				(FcChar8 *)jump, strlen(jump));
+		XftDrawStringUtf8(draw, &color, font, 25 + jw, y + 5 + font->ascent,
+				(FcChar8 *)close, strlen(close));
+		XftColorFree(ps->dpy, mw->visual, mw->colormap, &color);
+	}
+	XftDrawDestroy(draw);
+}
+
 static void
 clientwin_repaint(ClientWin *cw, const XRectangle *pbound)
 {
@@ -860,7 +932,8 @@ clientwin_repaint(ClientWin *cw, const XRectangle *pbound)
 			tooltip_draw(cw->tooltip, ps->o.multiselect? cw->multiselect: cw->focused);
 	}
 
-	XClearArea(mw->ps->dpy, cw->mini.window, s_x, s_y, s_w, s_h, False);
+	clientwin_draw_controls(cw);
+	XClearArea(mw->ps->dpy, cw->mini.window, 0, 0, 0, 0, False);
 }
 
 void
@@ -1113,8 +1186,8 @@ quick_key_cmp(const void *pa, const void *pb) {
  * @brief Give every preview a one-key quick-select marker.
  *
  * Pressing a marker jumps straight to that window without navigating to it
- * first. Keys already used by the switcher (hjkl navigation, n/p next/prev)
- * are skipped. Digits are used only when there are more than 20 windows.
+ * first. Keys already used by the switcher (hjkl navigation, n/p next/prev,
+ * q close) are skipped. Shift+marker requests a normal close instead.
  * Markers are assigned left to right so the labels read naturally.
  *
  * `windows` must contain only the previews that were actually laid out; when
@@ -1123,7 +1196,7 @@ quick_key_cmp(const void *pa, const void *pb) {
  */
 void
 clientwin_assign_quick_keys(MainWin *mw, dlist *windows) {
-	static const char markers[] = "abcdefgimoqrstuvwxyz123456789";
+	static const char markers[] = "abcdefgimorstuvwxyz123456789";
 	const size_t nmarkers = sizeof(markers) - 1;
 	session_t *ps = mw->ps;
 	ClientWin **arr;
@@ -1156,6 +1229,11 @@ clientwin_assign_quick_keys(MainWin *mw, dlist *windows) {
 		const char key[2] = { markers[i], '\0' };
 		KeySym ksym = XStringToKeysym(key);
 		KeyCode code = ksym ? XKeysymToKeycode(ps->dpy, ksym) : 0;
+		/* Never let a quick marker shadow a configured action. */
+		if (arr_keycodes_includes(mw->keycodes_Close, code)
+				|| arr_keycodes_includes(mw->keycodes_Cancel, code)
+				|| arr_keycodes_includes(mw->keycodes_Select, code))
+			continue;
 		if (!code)
 			continue;
 
@@ -1217,10 +1295,11 @@ clientwin_tooltip(ClientWin *cw) {
 				snprintf(tag, sizeof tag, "[%ld] ", desktop + 1);
 
 			/* Show the one-key quick-select marker (if any) first. */
-			char prefix[48];
+			char prefix[128];
 			if (cw->quick_label[0])
-				snprintf(prefix, sizeof prefix, "%s: %s",
-						cw->quick_label, tag);
+				snprintf(prefix, sizeof prefix,
+						"%s Switch | Shift+%s Close | Q Close selected  %s",
+						cw->quick_label, cw->quick_label, tag);
 			else
 				snprintf(prefix, sizeof prefix, "%s", tag);
 
@@ -1270,39 +1349,10 @@ int
 close_clientwindow(ClientWin* cw, enum cliop op) {
 	MainWin *mw = cw->mainwin;
 	session_t *ps = mw->ps;
-
-	if (cw == mw->client_to_focus)
-		mw->client_to_focus = NULL;
-	if (cw == mw->client_to_focus_on_cancel)
-		mw->client_to_focus_on_cancel = NULL;
-
+	/* A close request is asynchronous and may open a save dialog or be
+	 * refused. Keep the preview alive until the WM actually removes it. */
 	clientwin_action(cw, op);
-	focus_miniw_next(ps, cw);
-	mainwin_render_borders(mw);
 	XFlush(ps->dpy);
-
-	{
-		dlist *del = dlist_find(mw->clientondesktop,
-				clientwin_cmp_func, (void *) cw->wid_client);
-		mw->clientondesktop = dlist_remove(del);
-	}
-
-	{
-		dlist *del = dlist_find(mw->clients,
-				clientwin_cmp_func, (void *) cw->wid_client);
-		mw->clients = dlist_remove(del);
-	}
-
-	{
-		dlist *del = dlist_find(mw->focuslist,
-				clientwin_cmp_func, (void *) cw->wid_client);
-		mw->focuslist = dlist_remove(del);
-	}
-
-	clientwin_destroy((ClientWin *) cw, True);
-
-	if (dlist_len(mw->focuslist) == 0)
-		return 1;
 	return 0;
 }
 
@@ -1334,6 +1384,9 @@ clientwin_handle(ClientWin *cw, XEvent *ev) {
 		report_key(ev);
 		report_key_modifiers(evk);
 		if (debuglog) fputs("\n", stdout);
+		if (mw->client_to_focus && mw->client_to_focus->mode != CLIDISP_DESKTOP
+				&& arr_keycodes_includes(mw->keycodes_Close, evk->keycode))
+			return close_clientwindow(mw->client_to_focus, CLIENTOP_CLOSE_EWMH);
 
 		/* One-key quick select: jump straight to the window whose marker
 		 * was pressed, without navigating to it first. */
@@ -1341,6 +1394,8 @@ clientwin_handle(ClientWin *cw, XEvent *ev) {
 			ClientWin *qc = qiter->data;
 			if (!qc->quick_keycode || qc->quick_keycode != evk->keycode)
 				continue;
+			if (evk->state & ShiftMask)
+				return close_clientwindow(qc, CLIENTOP_CLOSE_EWMH);
 
 			if (ps->o.multiselect) {
 				qc->multiselect = !qc->multiselect;
@@ -1391,9 +1446,6 @@ clientwin_handle(ClientWin *cw, XEvent *ev) {
 				else if (arr_keycodes_includes(mw->keycodes_Shade, evk->keycode)) {
 					shadow_clientwindow(cw, CLIENTOP_SHADE_EWMH);
 				}
-				else if (arr_keycodes_includes(mw->keycodes_Close, evk->keycode)) {
-					return close_clientwindow(cw, CLIENTOP_CLOSE_EWMH);
-				}
 			}
 		}
 		else
@@ -1402,12 +1454,21 @@ clientwin_handle(ClientWin *cw, XEvent *ev) {
 
 	else if (ev->type == ButtonPress) {
 		cw->mainwin->pressed_mouse = true;
+		cw->close_pressed = ev->xbutton.button == Button1
+			&& clientwin_close_hit(cw, ev->xbutton.x, ev->xbutton.y);
 		/* if (ev->xbutton.button == 1)
 			cw->mainwin->pressed = cw; */
 	}
 	else if (ev->type == ButtonRelease) {
 		printfdf(false, "(): else if (ev->type == ButtonRelease) {");
 		const unsigned button = ev->xbutton.button;
+		if (button == Button1 && cw->close_pressed) {
+			cw->close_pressed = false;
+			mw->pressed_mouse = false;
+			if (clientwin_close_hit(cw, ev->xbutton.x, ev->xbutton.y))
+				return close_clientwindow(cw, CLIENTOP_CLOSE_EWMH);
+			return 0;
+		}
 		if (cw->mainwin->pressed_mouse) {
 			if (button < MAX_MOUSE_BUTTONS) {
 				if (mw->client_to_focus->mode != CLIDISP_DESKTOP) {
@@ -1480,12 +1541,21 @@ clientwin_handle(ClientWin *cw, XEvent *ev) {
 
 	} else if(ev->type == MotionNotify) {
 		printfdf(false, "(): else if (ev->type == MotionNotify) {");
+		bool hover = clientwin_close_hit(cw, ev->xmotion.x, ev->xmotion.y);
+		if (hover != cw->close_hover) {
+			cw->close_hover = hover;
+			clientwin_render(cw);
+		}
 
 		if (cw->mainwin->client_to_focus != cw) {
 			XSetInputFocus(ps->dpy, cw->mini.window, RevertToParent, CurrentTime);
 			cw->mainwin->client_to_focus = cw;
 		}
 	} else if(ev->type == LeaveNotify) {
+		if (cw->close_hover) {
+			cw->close_hover = false;
+			clientwin_render(cw);
+		}
 		printfdf(false, "(): else if (ev->type == LeaveNotify) {");
 	}
 	return 0;

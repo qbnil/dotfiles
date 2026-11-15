@@ -80,6 +80,7 @@ struct _mainwin_t {
 
 	bool refocus;
 	bool mapped;
+	bool layout_dirty;
 
 	int nmonitors, active_monitor;
 	MonitorCoord *monitor;
