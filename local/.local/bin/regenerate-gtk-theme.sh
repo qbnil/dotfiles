@@ -198,6 +198,14 @@ rubberband, .rubberband, iconview rubberband, treeview rubberband {
 
 scrolledwindow { background-color: $BG; }
 scrollbar { background-color: $BG; }
+/* Disable GTK's elastic overshoot/undershoot area at the file-view edges. */
+scrolledwindow undershoot, scrolledwindow overshoot,
+undershoot.top, undershoot.bottom, undershoot.left, undershoot.right,
+overshoot.top, overshoot.bottom, overshoot.left, overshoot.right {
+    background-image: none;
+    background-color: transparent;
+    box-shadow: none;
+}
 scrollbar slider {
     background-color: $C8;
     border-color: $C8;
