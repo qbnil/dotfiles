@@ -219,6 +219,7 @@ static char dmenumon[2] = "0"; /* component of dmenucmd, manipulated in spawn() 
 static const char *dmenucmd[] = { "dmenu_run", "-i", NULL };
 
 static const char *termcmd[]  = { "st", NULL };
+static const char *filemanagercmd[] = { "thunar", NULL };
 static const char *powermenu[] = { "sys", NULL };
 static const char *wallpapermenu[] = { "wallpapermenu", NULL };
 static const char *cheatsheet[] = { "cheatsheet", NULL };
@@ -234,6 +235,7 @@ static const char *zoomreset[] = { "vcompmgr", "-Z", "1", NULL }; // set zoom to
 
 static const Key keys[] = {
 	/* modifier                     key        function        argument */
+	{ MODKEY|ShiftMask,             XK_e,      spawn,      {.v = filemanagercmd } },
 	{ MODKEY,                       XK_d,      spawn,      {.v = dmenucmd } },
   { MODKEY,     		              XK_Return, spawn,      {.v = termcmd } },
 	{ MODKEY|ShiftMask,             XK_w,      spawn,      {.v = wallpapermenu} },
