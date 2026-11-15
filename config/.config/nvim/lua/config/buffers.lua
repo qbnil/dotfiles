@@ -3,13 +3,15 @@
 -- Open with <leader>b. It lists every listed buffer plus terminal buffers.
 --
 --   <CR>      open in the current window
---   d         close (bdelete)
+--   d         close selected buffers (visual selection supported)
+--   D         close every buffer except the current one
 --   x         force close (bdelete!)
 --   <C-h>     open in a split on the left (manager stays open)
 --   <C-l>     open in a split on the right
 --   <C-k>     open in a split above
 --   <C-j>     open in a split below
 --   t         open in a new tab
+
 --   a         add a file (fff file finder)
 --   r         refresh the list
 --   q / <Esc> close the manager
@@ -18,7 +20,7 @@ local M = {}
 
 local ns = vim.api.nvim_create_namespace("config.buffer_manager")
 
-local hint = " <CR> open   d close   x force   t tab   a add   r refresh   q quit"
+local hint = " <CR> open   d close   D close others   x force   t tab   a add   r refresh   q quit"
 local hint_splits = " Splits (manager stays open): ^H left   ^L right   ^K top   ^J bottom"
 local header = "  #   Flags  Name                                                          Type          Lines"
 
@@ -71,7 +73,17 @@ local function collect()
 	for _, info in ipairs(infos) do
 		local buf = info.bufnr
 		local buftype = vim.bo[buf].buftype
-		if buf ~= ui_buf and (info.listed == 1 or buftype == "terminal") then
+		local unnamed_empty = vim.api.nvim_buf_get_name(buf) == ""
+			and buftype == ""
+			and (info.linecount or 0) <= 1
+			and not vim.bo[buf].modified
+		-- A blank buffer is only the temporary placeholder created by :tabnew.
+		-- Do not show it once the tab has a real file open; otherwise the buffer
+		-- manager makes it look as if opening the manager switched to [No Name].
+		if buf ~= ui_buf
+			and (info.listed == 1 or buftype == "terminal")
+			and not unnamed_empty
+		then
 			local flags = {}
 			if buf == current then
 				flags[#flags + 1] = "%"
@@ -132,8 +144,15 @@ end
 
 local function open_current(buf)
 	local state = M.state
+	if not state then
+		return
+	end
+	-- Selecting the file that is already displayed is still an explicit
+	-- selection: close the manager instead of leaving its floating window up.
 	focus_origin(state)
-	vim.api.nvim_win_set_buf(vim.api.nvim_get_current_win(), buf)
+	if buf and vim.api.nvim_get_current_buf() ~= buf then
+		vim.api.nvim_win_set_buf(vim.api.nvim_get_current_win(), buf)
+	end
 end
 
 local split_commands = {
@@ -177,6 +196,61 @@ local function delete_buffer(force)
 	M.refresh()
 end
 
+local function selected_rows()
+	local state = M.state
+	if not state or not valid_win(state.win) then
+		return {}
+	end
+	local first = vim.fn.line(".")
+	local last = first
+	if vim.fn.mode():match("^[vV]") then
+		first = vim.fn.line("v")
+		last = vim.fn.line(".")
+		if first > last then
+			first, last = last, first
+		end
+	end
+	local buffers = {}
+	for row = first, last do
+		local buf = state.line_to_buf[row]
+		if buf then
+			buffers[buf] = true
+		end
+	end
+	return buffers
+end
+
+local function delete_selected(force)
+	local buffers = selected_rows()
+	for buf in pairs(buffers) do
+		if valid_buf(buf) then
+			pcall(vim.api.nvim_buf_delete, buf, { force = force })
+		end
+	end
+	-- Keep the manager open after a visual deletion so more buffers can be
+	-- selected and removed without reopening it.
+	if M.state and valid_buf(M.state.buf) and valid_win(M.state.win) then
+		M.refresh()
+	end
+end
+
+local function delete_all_except_current()
+	local current = origin_buffer()
+	local buffers = {}
+	for _, info in ipairs(vim.fn.getbufinfo({ bufloaded = 1 })) do
+		local buf = info.bufnr
+		if buf ~= current and info.listed == 1 and vim.bo[buf].filetype ~= "buffer-manager" then
+			buffers[#buffers + 1] = buf
+		end
+	end
+	close_ui()
+	for _, buf in ipairs(buffers) do
+		if valid_buf(buf) then
+			pcall(vim.api.nvim_buf_delete, buf, {})
+		end
+	end
+end
+
 local function add_file()
 	local state = M.state
 	close_ui()
@@ -210,6 +284,10 @@ local function set_keymaps(buf)
 	vim.keymap.set("n", "d", function()
 		delete_buffer(false)
 	end, vim.tbl_extend("force", opts, { desc = "Close buffer" }))
+	vim.keymap.set("v", "d", function()
+		delete_selected(false)
+	end, vim.tbl_extend("force", opts, { desc = "Close selected buffers" }))
+	vim.keymap.set({ "n", "v" }, "D", delete_all_except_current, vim.tbl_extend("force", opts, { desc = "Close all other buffers" }))
 	vim.keymap.set("n", "x", function()
 		delete_buffer(true)
 	end, vim.tbl_extend("force", opts, { desc = "Force close buffer" }))

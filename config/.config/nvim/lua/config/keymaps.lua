@@ -40,7 +40,7 @@ vim.keymap.set("n", "<S-h>", ":bprevious<CR>", { silent = true, desc = "Previous
 
 vim.keymap.set("n", "<C-c>", ":bwipeout<CR>", { silent = true, desc = "Close current buffer" })
 
-vim.keymap.set("n", "<leader>b", function()
+vim.keymap.set("n", "<leader>B", function()
 	require("config.buffers").open()
 end, { silent = true, desc = "Buffer manager" })
 
@@ -88,10 +88,18 @@ vim.keymap.set("n", "<leader>i", function()
 end, { silent = true, desc = "Toggle inlay hints" })
 
 vim.keymap.set("n", "<leader>tn", ":tabnew<CR>", { silent = true, desc = "New tab" })
+vim.keymap.set("n", "<leader>bn", ":bnext<CR>", { silent = true, desc = "Next buffer" })
+vim.keymap.set("n", "<leader>bp", ":bprevious<CR>", { silent = true, desc = "Previous buffer" })
 vim.keymap.set("n", "<leader>tq", ":tabclose<CR>", { silent = true, desc = "Close tab" })
-vim.keymap.set("n", "<leader>ts", ":tab split<CR>", { silent = true, desc = "Split to new tab" })
+vim.keymap.set("n", "<leader>ts", ":tab split<CR>", { silent = true, desc = "Copy current buffer to new tab" })
 vim.keymap.set("n", "<leader><Tab>", ":tabnext<CR>", { silent = true, desc = "Next tab" })
 vim.keymap.set("n", "<leader><S-Tab>", ":tabprevious<CR>", { silent = true, desc = "Previous tab" })
+
+-- Fast tab switching. <leader>b remains the buffer manager; these are also
+-- available from there through the same one-letter number shortcuts.
+for i = 1, 9 do
+	vim.keymap.set("n", "<leader>" .. i, i .. "gt", { silent = true, desc = "Go to tab " .. i })
+end
 
 local function copy_ref(opts)
 	local path = vim.fn.expand("%:.")

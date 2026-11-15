@@ -44,5 +44,9 @@ vim.opt.guicursor = "n-v-c-i:block"
 vim.opt.foldenable = false
 vim.o.laststatus = 3
 
+-- Show tab pages permanently. This makes tabs distinguishable from splits.
+vim.o.showtabline = 2
+vim.o.tabline = "%!v:lua.require('config.tabline').render()"
+
 vim.diagnostic.config({ virtual_text = true })
 vim.o.cmdheight = 1

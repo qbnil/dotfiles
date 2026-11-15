@@ -13,6 +13,8 @@ M.themes = {
 	{ name = "rose-pine", label = "Rose Pine" },
 	{ name = "tokyonight-night", label = "Tokyonight Night" },
 	{ name = "gruvbox", label = "Gruvbox" },
+	{ name = "catppuccin-mocha", label = "Catppuccin Mocha" },
+	{ name = "kanagawa-wave", label = "Kanagawa Wave" },
 }
 
 M.default = "rose-pine"

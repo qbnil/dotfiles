@@ -48,4 +48,30 @@ return {
 			require("config.theme").load()
 		end,
 	},
+	{
+		"catppuccin/nvim",
+		name = "catppuccin",
+		lazy = false,
+		priority = 999,
+		config = function()
+			require("catppuccin").setup({
+				flavour = "mocha",
+				no_italic = true,
+				no_bold = true,
+			})
+		end,
+	},
+	{
+		"rebelot/kanagawa.nvim",
+		name = "kanagawa",
+		lazy = false,
+		priority = 998,
+		config = function()
+			require("kanagawa").setup({
+				undercurl = false,
+				commentStyle = { italic = false },
+				keywordStyle = { italic = false },
+			})
+		end,
+	},
 }
