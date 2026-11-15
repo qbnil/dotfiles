@@ -36,6 +36,41 @@ This allows instant updates without polling.
 
 Battery status is read and updated once per minute, alongside the clock.
 
+### Network block (local configuration)
+
+Example: `wlan0 192.168.1.202 +ts`. Healthy connections need no extra label.
+`+ts` means Tailscale is running, including when an exit node is in use; it
+does not mean Tailscale exited. `...` means reachability is not yet verified.
+
+Faults use compact tags: `down`, `no-ip`, `no-route`, `no-inet`, `no-dns`,
+`ts...`, `ts-login`, `ts-off`, and `+ts!` for a Tailscale health warning.
+Local degraded display states must persist for two seconds before publication;
+recovery is immediate. Routine route events preserve the last confirmed WAN
+verdict while rechecking. Internet failure requires at least three failed
+checks across rotating targets and at least three seconds of sustained failure
+measured from the first failed attempt's start. Confirmed `no-inet` bypasses the
+extra display delay: a silent packet-dropping outage normally appears in about
+3.5–4.5 seconds, depending on when it starts relative to the next probe.
+
+- `down`, `no-ip`, and `no-route` distinguish local failures.
+- Reachability means a public TCP endpoint responded. This is not a DNS or
+  captive portal test.
+- `no-dns` reports missing IPv4 resolver configuration (or a Tailscale-only
+  resolver while Tailscale is stopped), not a failed DNS lookup.
+- A trailing `!` on `+ts` indicates a health warning from tailscaled.
+
+Link, address, route, policy-rule, and resolver-file changes wake the event loop
+directly. Tailscale uses its notification bus and asynchronous status snapshots;
+there is no blocking LocalAPI read in the rendering path. A disconnected bus is
+retried on the existing one-second watchdog. Local events are read immediately;
+silent upstream outages necessarily require measurement: the heartbeat runs
+every second, with one-second timeouts and 250ms retries after failures. This
+uses more frequent small TCP connections than the previous five-second cadence.
+The sustained-failure gate above
+filters brief outages. Successful checks clear the warning immediately.
+
+Network verdict changes are logged to `~/.local/state/zlstatus/net.log`.
+
 ## Modes of operation
 
 There are 2 modes of operation that have to be defined at compile-time: X11 and Wayland.
