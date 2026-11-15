@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
 # Wallpaper picker → wal → ~/.local/bin/pywal16 (your fast-path postrun)
 
-FOLDER="${HOME}/pictures/wallpapers"
+FOLDER="${HOME}/.local/share/pictures/active-wallpaper-collection"
+[[ -d "$FOLDER" ]] || FOLDER="${HOME}/pictures/wallpapers"
 [[ -d "$FOLDER" ]] || FOLDER="${XDG_DATA_HOME:-$HOME/.local/share}/wallpapers"
 
 SCRIPT="${HOME}/.local/bin/pywal16"
 
 menu() {
+  local -a wallpapers=()
+  local file
+  # Do not scan subdirectories such as saved-webpage asset folders.
+  while IFS= read -r -d '' file; do
+    wallpapers+=("$file")
+  done < <(find "$FOLDER" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.bmp' -o -iname '*.gif' -o -iname '*.avif' \) -print0 | sort -z)
+  ((${#wallpapers[@]})) || return 0
   if command -v nsxiv >/dev/null; then
-    CHOICE=$(nsxiv -otb "$FOLDER"/* 2>/dev/null || true)
+    CHOICE=$(nsxiv -otb -- "${wallpapers[@]}" 2>/dev/null || true)
   else
     CHOICE=$(echo -e "Random\n$(command ls -v "$FOLDER" 2>/dev/null)" | dmenu -c -l 15 -i -p "Wallpaper: ")
   fi
