@@ -1180,6 +1180,7 @@ void
 focus(Client *c)
 {
 	int explicitfocus = (c != NULL);
+	Client *previous = selmon->sel;
 
 	if (!c || !ISVISIBLE(c))
 		for (c = selmon->stack; c && !ISVISIBLE(c); c = c->snext);
@@ -1204,6 +1205,11 @@ focus(Client *c)
 		XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
 	}
 	selmon->sel = c;
+	/* A fullscreen window must not linger over the newly focused client.
+	 * Restore its normal geometry after selecting the replacement so arrange()
+	 * stacks the replacement on top, including in monocle. */
+	if (previous && previous != c && previous->isfullscreen)
+		setfullscreen(previous, 0);
 	drawbars();
 	/* scrolling strips: slide the row so the explicitly focused window is in
 	 * view. focus(NULL) callers (view, manage, unmanage...) arrange themselves,
@@ -2046,6 +2052,10 @@ restack(Monitor *m)
 		for (c = m->stack; c; c = c->snext)
 			if (c->isfloating && !c->isfullscreen && ISVISIBLE(c))
 				XRaiseWindow(dpy, c->win);
+		/* In monocle, the focused tiled client must cover a video that was
+		 * floating before fullscreen; don't change the video's floating rule. */
+		if (m->lt[m->sellt]->arrange == monocle && !m->sel->isfloating)
+			XRaiseWindow(dpy, m->sel->win);
 	}
 #if BAR_ALWAYS_ON_TOP 
   else {

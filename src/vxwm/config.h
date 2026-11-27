@@ -174,13 +174,14 @@ static const Rule rules[] = {
   { "passmanager", NULL,    NULL,       0,            1,           -1 },
   { "flameshot", NULL,      NULL,       0,            1,           -1 },
   { "mpv",       NULL,      NULL,       0,            1,           -1 },
+  { "ai.storyteller.wordcraft", NULL, NULL, 0,       0,           -1 },
 //	{ "vivaldi",  NULL,       NULL,       1 << 8,       0,           -1 },
 };
 
 /* layout(s) */
 static const float mfact     = 0.5; /* factor of master area size [0.05..0.95] */
 static const int nmaster     = 1;    /* number of clients in master area */
-static const int resizehints = 1;    /* 1 means respect size hints in tiled resizals */
+static const int resizehints = 0;    /* Tiles own their geometry; floating windows still honour size hints. */
 static const int lockfullscreen = 1; /* 1 will force focus on the fullscreen window */
 #if LOCK_MOVE_RESIZE_REFRESH_RATE
 static const int refreshrate = 240;  /* refresh rate (per second) for client move/resize, set it to your monitor refresh rate or double of that*/

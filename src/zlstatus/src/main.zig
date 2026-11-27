@@ -36,8 +36,13 @@ const Out: type = switch (out_mode) {
 
 fn writeStatus() void {
     setStatus();
+    if (last_status_len == fStatus.len and std.mem.eql(u8, last_status[0..last_status_len], fStatus)) return;
+    last_status_len = fStatus.len;
+    @memcpy(last_status[0..last_status_len], fStatus);
     Out.write();
 }
+var last_status: [BUF_LEN]u8 = undefined;
+var last_status_len: usize = 0;
 
 // Charger marker sits right after the capacity: `B:99+` actively charging,
 // `B:99F` attached but holding (charge limit / full), `B:99` discharging. It
@@ -535,12 +540,53 @@ fn readDnsInfo() DnsInfo {
     return info;
 }
 
+/// When the configured resolver is local, also verify that something is
+/// actually listening. A nameserver line alone is not enough: if dnsmasq is
+/// stopped, /etc/resolv.conf still looks valid and the bar used to hide the
+/// DNS outage.
+fn localDnsReachable() bool {
+    const f = c.fopen("/etc/resolv.conf", "rb") orelse return false;
+    defer _ = c.fclose(f);
+    var line: [256]u8 = undefined;
+    var local = false;
+    var resolver: [16]u8 = undefined;
+    var resolver_len: usize = 0;
+    while (c.fgets(&line, line.len, f)) |_| {
+        const s = std.mem.trim(u8, std.mem.sliceTo(line[0..], 0), " \t\r\n");
+        if (!std.mem.startsWith(u8, s, "nameserver")) continue;
+        const addr = std.mem.trim(u8, s["nameserver".len..], " \t");
+        if (std.mem.startsWith(u8, addr, "127.") and addr.len < resolver.len) {
+            local = true;
+            resolver_len = addr.len;
+            @memcpy(resolver[0..resolver_len], addr);
+            resolver[resolver_len] = 0;
+            break;
+        }
+    }
+    if (!local) return true;
+    var sa: c.sockaddr_in = std.mem.zeroes(c.sockaddr_in);
+    sa.sin_family = c.AF_INET;
+    sa.sin_port = c.htons(53);
+    if (c.inet_pton(c.AF_INET, @ptrCast(&resolver), &sa.sin_addr) != 1) return false;
+    const fd = c.socket(c.AF_INET, c.SOCK_STREAM | c.SOCK_NONBLOCK, 0);
+    if (fd < 0) return false;
+    defer _ = c.close(fd);
+    if (c.connect(fd, @ptrCast(&sa), @sizeOf(c.sockaddr_in)) == 0) return true;
+    if (c.__errno_location().* != c.EINPROGRESS) return false;
+    var pfd = c.pollfd{ .fd = fd, .events = c.POLLOUT, .revents = 0 };
+    if (c.poll(&pfd, 1, 100) <= 0) return false;
+    var err: c_int = 1;
+    var err_len: c.socklen_t = @sizeOf(c_int);
+    _ = c.getsockopt(fd, c.SOL_SOCKET, c.SO_ERROR, @ptrCast(&err), &err_len);
+    return err == 0;
+}
+
 // --- Tailscale -------------------------------------------------------------
 // Read from tailscaled's LocalAPI socket rather than by exec'ing `tailscale`:
 // the socket is world-writable (srw-rw-rw-), so this needs no root and no
 // subprocess, which keeps zlstatus fork-free like the rest of it.
 const TS_SOCK = "/run/tailscale/tailscaled.sock";
-const TS_REQ = "GET /localapi/v0/status?peers=false HTTP/1.0\r\nHost: local-tailscaled.sock\r\nConnection: close\r\n\r\n";
+const TS_REQ = "GET /localapi/v0/status HTTP/1.0\r\nHost: local-tailscaled.sock\r\nConnection: close\r\n\r\n";
 const TS_KEY = "\"BackendState\"";
 
 const TsBackend = enum { absent, stopped, starting, running, needs_login, other };
@@ -555,6 +601,8 @@ const TsInfo = struct {
     /// exit node trouble, ...). Shown as `ts!`; details live in vxpanel.
     health: bool = false,
     exit_node: bool = false,
+    exit_online: bool = false,
+    path: enum { unknown, direct, relay } = .unknown,
 };
 
 var ts_cached: TsInfo = .{};
@@ -567,11 +615,12 @@ const TsChannel = struct {
     sent: usize = 0,
     used: usize = 0,
     started: i64 = 0,
-    buf: [65536]u8 = undefined,
+    buf: [262144]u8 = undefined,
 };
 var ts_status: TsChannel = .{};
 var ts_bus: TsChannel = .{};
 var ts_status_again = false;
+var ts_last_tick: i64 = -1000;
 
 fn tsClose(ch: *TsChannel) void {
     if (ch.fd >= 0) {
@@ -604,18 +653,31 @@ fn tsOpen(ch: *TsChannel, tag: Event) void {
 fn tsRequest() void {
     if (ts_status.fd >= 0) {
         ts_status_again = true;
-    } else tsOpen(&ts_status, .TsStatus);
+    } else {
+        tsOpen(&ts_status, .TsStatus);
+        if (ts_status.fd < 0) {
+            ts_cached = .{};
+            netRefresh();
+        }
+    }
 }
 
 fn tsTick() void {
+    const now = probeNowMs();
+    if (now - ts_last_tick < 500) return;
+    ts_last_tick = now;
     if (ts_bus.fd < 0) {
         tsOpen(&ts_bus, .TsBus);
-        tsRequest();
     }
     if (ts_status.fd >= 0 and bootSec() - ts_status.started >= 2) {
         tsClose(&ts_status);
         ts_status_again = false;
+        ts_cached = .{ .present = true, .backend = .other, .health = true };
+        netRefresh();
     }
+    // Peer direct/relay changes do not reliably produce IPN notifications.
+    // Keep this small local snapshot fresh without blocking the event loop.
+    if (ts_status.fd < 0) tsRequest();
 }
 
 fn tsBusLine(line: []const u8) void {
@@ -671,7 +733,10 @@ fn tsHandle(ch: *TsChannel, watch: bool) void {
                     if (std.mem.startsWith(u8, data, "HTTP/1.0 200") or std.mem.startsWith(u8, data, "HTTP/1.1 200"))
                         ts_cached = parseTsInfo(data[end + 4 ..]);
                 }
-            } else ts_cached = .{};
+            } else {
+                ts_cached = .{};
+                tsRequest();
+            }
             tsClose(ch);
             netRefresh();
             if (!watch and ts_status_again) {
@@ -784,6 +849,41 @@ fn parseTsInfo(body: []const u8) TsInfo {
         info.exit_node = std.mem.startsWith(u8, std.mem.trimStart(u8, rest[colon + 1 ..], " \t\r\n"), "{");
     }
 
+    // Use structured JSON for nested peers: a peer's flags must not be confused
+    // with Self or with another peer, and escaped strings must remain safe.
+    const parsed = std.json.parseFromSlice(std.json.Value, std.heap.page_allocator, body, .{ .ignore_unknown_fields = true }) catch return .{ .present = true, .backend = .other, .health = true };
+    defer parsed.deinit();
+    if (parsed.value != .object) return .{ .present = true, .backend = .other, .health = true };
+    if (parsed.value.object.get("ExitNodeStatus")) |exit| {
+        if (exit == .object) {
+            if (exit.object.get("Online")) |online| {
+                info.exit_online = online == .bool and online.bool;
+            }
+            if (exit.object.get("ID")) |id| {
+                if (id == .string) {
+                    if (parsed.value.object.get("Peer")) |peers| {
+                        if (peers == .object) {
+                            var it = peers.object.iterator();
+                            while (it.next()) |entry| {
+                                const peer = entry.value_ptr.*;
+                                if (peer != .object) continue;
+                                const peer_id = peer.object.get("ID") orelse continue;
+                                if (peer_id != .string or !std.mem.eql(u8, id.string, peer_id.string)) continue;
+                                if (peer.object.get("CurAddr")) |addr| {
+                                    if (addr == .string and addr.string.len > 0) info.path = .direct;
+                                }
+                                if (info.path == .unknown) {
+                                    if (peer.object.get("Relay")) |relay| {
+                                        if (relay == .string and relay.string.len > 0) info.path = .relay;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     return info;
 }
 
@@ -802,7 +902,10 @@ const PROBE_TARGETS = [_]ProbeTarget{
     .{ .addr = "8.8.8.8", .port = 443 },
     .{ .addr = "9.9.9.9", .port = 443 },
 };
-const PROBE_TIMEOUT_MS: u64 = 1000;
+// Exit-node traffic can briefly queue while the relay path changes. A one
+// second deadline made the bar report transient `no-inet` even though the
+// connection recovered immediately afterwards.
+const PROBE_TIMEOUT_MS: u64 = 1500;
 const PROBE_HEALTHY_MS: u64 = 1000;
 const PROBE_RETRY_MS: u64 = 250;
 const PROBE_SETTLE_MS: u64 = 1;
@@ -980,36 +1083,13 @@ fn udpRouteOk() bool {
 /// from every network wakeup: netlink events, resolv.conf changes via inotify,
 /// and resume detection.
 fn netRefresh() void {
-    const old = net_buf;
-    const old_len = net_len;
     const route = readRouteInfo();
     cached_dns_valid = false;
     net_fault = false;
     netRender(route);
-    const now = bootSec();
-    // WAN failure already passed its multi-target duration gate; do not add
-    // another display debounce on top of it.
-    if (!net_fault or probe_state == .offline or old_len == 0 or std.mem.eql(u8, old[0..old_len], net_buf[0..net_len])) {
-        net_pending_len = 0;
-        return;
-    }
-    if (net_pending_len != net_len or !std.mem.eql(u8, net_pending[0..net_pending_len], net_buf[0..net_len])) {
-        net_pending = net_buf;
-        net_pending_len = net_len;
-        net_pending_since = now;
-    }
-    // Only publish degraded states after two seconds of continuous agreement.
-    // Recovery and non-fault changes remain immediate.
-    if (now - net_pending_since < 2) {
-        net_buf = old;
-        net_len = old_len;
-    } else net_pending_len = 0;
 }
 
 var net_fault = false;
-var net_pending: [96]u8 = undefined;
-var net_pending_len: usize = 0;
-var net_pending_since: i64 = 0;
 
 fn probeNowMs() i64 {
     var ts: c.timespec = undefined;
@@ -1026,10 +1106,10 @@ test "brief or isolated probe failures never publish an outage" {
     try std.testing.expect(!probeFailureConfirmed(10, 2999));
     try std.testing.expect(!probeFailureConfirmed(1, 5000));
     try std.testing.expect(probeFailureConfirmed(3, 3000));
-    // Three black-holed destinations: 3 x 1s timeout + 2 x 250ms retry.
+    // Three black-holed destinations, bounded including the healthy interval.
     const detection_ms = PROBE_TIMEOUT_MS * 3 + PROBE_RETRY_MS * 2;
     try std.testing.expect(probeFailureConfirmed(3, @intCast(detection_ms)));
-    try std.testing.expect(detection_ms + PROBE_HEALTHY_MS <= 5000);
+    try std.testing.expect(detection_ms + PROBE_HEALTHY_MS <= 6000);
 }
 
 var net_last_log: [96]u8 = undefined;
@@ -1059,6 +1139,11 @@ fn netLogIfChanged(comptime fmt: []const u8, args: anytype) void {
 ///   `wlan0 no-ip no-net`          link up, DHCP supplied no IPv4 address
 ///   `net down`                    nothing usable is up
 fn netRender(route: RouteInfo) void {
+    const ts = tailscaleInfo();
+    // An active exit node is the effective Internet interface. Do not display
+    // the underlying Wi-Fi as if it were carrying the selected traffic. For a
+    // normal Tailscale connection, keep showing the physical uplink instead.
+    const show_tailscale = ts.backend == .running and ts.exit_node;
     // Prefer the interface that owns the default route. When there's no default
     // route, prefer the last interface that HAD one (handles resume race where
     // the route temporarily disappears) over activeIfaceInto, which picks the
@@ -1084,7 +1169,6 @@ fn netRender(route: RouteInfo) void {
             netSetDown();
             net_fault = true;
             const dns = readDnsInfo();
-            const ts = tailscaleInfo();
             netLogIfChanged(
                 "verdict \"{s}\" iface=- ip=- up=false route={} dns={d} ts={s} online={} reason=no-usable-interface",
                 .{ net_buf[0..net_len], route.has_default, dns.count, @tagName(ts.backend), ts.online },
@@ -1094,15 +1178,16 @@ fn netRender(route: RouteInfo) void {
     };
 
     var len: usize = 0;
+    if (show_tailscale) netAppend(&len, "tailscale/");
     netAppend(&len, name);
 
     // IPv4 of the active interface, when it has one.
     var ipbuf: [16]u8 = undefined;
     const ip = ifaceAddrInto(&ipbuf, name);
-    if (ip) |addr| {
+    if (!show_tailscale) if (ip) |addr| {
         netAppend(&len, " ");
         netAppend(&len, addr);
-    }
+    };
 
     // A route can outlive the interface it points at, so "up" and "routed" are
     // checked separately. `up` is diagnostic: a Wi-Fi driver can drop
@@ -1112,28 +1197,29 @@ fn netRender(route: RouteInfo) void {
     // table, while a VPN/exit node can carry traffic through a policy table.
     const up = ifaceIsUp(name);
     const routed = udpRouteOk();
-    const reason: []const u8 = if (!routed and ip == null)
+    const has_ip = ip != null;
+    const reason: []const u8 = if (!routed and !has_ip)
         "no-ipv4-no-route"
     else if (!routed)
         "no-route"
-    else if (ip == null)
+    else if (!has_ip)
         "no-ipv4"
     else
         "ok";
 
-    net_fault = !up or ip == null or !routed or probe_state == .offline;
+    net_fault = !up or !has_ip or !routed or probe_state == .offline;
     if (net_fault) {
         netAppend(&len, " ");
-        netAppend(&len, if (!up) "down" else if (ip == null) "no-ip" else if (!routed) "no-route" else "no-inet");
-    } else if (probe_state == .unknown) netAppend(&len, " ...");
+        netAppend(&len, if (!up) "down" else if (!has_ip) "no-ip" else if (!routed) "no-route" else "no-inet");
+    } else if (probe_state == .unknown or probe_failures > 0) netAppend(&len, " checking");
 
-    const ts = tailscaleInfo();
     if (!cached_dns_valid) {
         cached_dns = readDnsInfo();
         cached_dns_valid = true;
     }
     const dns_bad = cached_dns.count == 0 or
-        (cached_dns.all_cgnat and ts.present and ts.backend != .running and ts.backend != .starting);
+        (cached_dns.all_cgnat and ts.present and ts.backend != .running and ts.backend != .starting) or
+        !localDnsReachable();
     if (dns_bad) {
         net_fault = true;
         netAppend(&len, " no-dns");
@@ -1145,12 +1231,25 @@ fn netRender(route: RouteInfo) void {
         // shows the full Online/Health view.
         .running => {
             netAppend(&len, " +ts");
+            if (ts.exit_node) {
+                if (!ts.exit_online) {
+                    net_fault = true;
+                    netAppend(&len, " exit-down");
+                } else netAppend(&len, switch (ts.path) {
+                    .direct => " direct",
+                    .relay => " relay",
+                    .unknown => " path?",
+                });
+            }
             if (ts.health) {
                 net_fault = true;
                 netAppend(&len, "!");
             }
         },
-        .absent => {},
+        .absent => {
+            net_fault = true;
+            netAppend(&len, " ts-unavailable");
+        },
         .starting => {
             net_fault = true;
             netAppend(&len, " ts...");
@@ -1159,7 +1258,11 @@ fn netRender(route: RouteInfo) void {
             net_fault = true;
             netAppend(&len, " ts-login");
         },
-        else => {
+        .other => {
+            net_fault = true;
+            netAppend(&len, " ts-unknown");
+        },
+        .stopped => {
             net_fault = true;
             netAppend(&len, " ts-off");
         },
@@ -1316,6 +1419,21 @@ test "inotify filenames end at NUL, not the alignment padding" {
     try std.testing.expectEqualStrings("resolv.conf", std.mem.sliceTo(padded, 0));
 }
 
+test "exit path belongs to the selected peer and tracks availability" {
+    const direct = parseTsInfo(
+        \\{"BackendState":"Running","Self":{"Online":true},"Health":[],"ExitNodeStatus":{"ID":"exit","Online":true},"Peer":{"other":{"ID":"other","CurAddr":"1.2.3.4:5","Relay":"fra"},"exit":{"ID":"exit","CurAddr":"94.156.237.196:3478","Relay":"fra"}}}
+    );
+    try std.testing.expect(direct.exit_node and direct.exit_online);
+    try std.testing.expect(direct.path == .direct);
+    const relay = parseTsInfo(
+        \\{"BackendState":"Running","ExitNodeStatus":{"ID":"exit","Online":false},"Peer":{"other":{"ID":"other","CurAddr":"1.2.3.4:5"},"exit":{"ID":"exit","CurAddr":"","Relay":"fra"}}}
+    );
+    try std.testing.expect(!relay.exit_online);
+    try std.testing.expect(relay.path == .relay);
+    const bad = parseTsInfo("{broken");
+    try std.testing.expect(bad.health and bad.backend == .other);
+}
+
 fn netHandleEvent() void {
     if (netfd >= 0) {
         // Edge-triggered: drain the socket fully before re-scanning.
@@ -1327,6 +1445,8 @@ fn netHandleEvent() void {
     probeClose();
     probe_failures = 0;
     probe_failure_since = 0;
+    probe_state = .unknown;
+    tsRequest();
     netRefresh();
     probeKick();
 }
@@ -1890,11 +2010,14 @@ pub fn main() u8 {
     // Main epoll loop
     var events: [MAX_EVENTS]c.epoll_event = undefined;
     while (true) {
-        for (0..@intCast(c.epoll_wait(epollfd, &events, MAX_EVENTS, -1))) |i| {
+        const count = c.epoll_wait(epollfd, &events, MAX_EVENTS, 500);
+        if (count < 0) continue;
+        for (0..@intCast(count)) |i| {
             const ev: c.epoll_event = events[i];
             if (ev.data.u64 > @backingInt(Event.Resume)) continue;
             @as(Event, @fromBackingInt(@intCast(ev.data.u64))).handleEvent();
         }
+        tsTick();
         writeStatus();
     }
 
@@ -1916,7 +2039,6 @@ const Event = enum(u8) {
 
     fn handleTimeout1m() void {
         tsTick();
-        if (net_pending_len > 0) netRefresh();
         readTime();
         // Consume amount of expirations from fd
         var exp_count: u64 = undefined;

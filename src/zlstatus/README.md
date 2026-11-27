@@ -38,33 +38,43 @@ Battery status is read and updated once per minute, alongside the clock.
 
 ### Network block (local configuration)
 
-Example: `wlan0 192.168.1.202 +ts`. Healthy connections need no extra label.
-`+ts` means Tailscale is running, including when an exit node is in use; it
-does not mean Tailscale exited. `...` means reachability is not yet verified.
+Examples: `wlan0 192.168.1.202 +ts` without an exit node, or
+`tailscale/wlan0 +ts direct` with an exit node. The interface after `/` is the
+default-route uplink (for example `wlan0` or `enp8s0`), not `tailscale0`.
+This is the kernel's default uplink, not per-packet attribution for custom
+multi-uplink policy routing. `direct`/`relay` describe the selected exit peer's
+reported endpoint, not an independent proof of reachability. `path?` means the
+endpoint is not known yet. `checking` means reachability is being verified or
+a probe failed, before enough evidence exists to declare an outage.
 
 Faults use compact tags: `down`, `no-ip`, `no-route`, `no-inet`, `no-dns`,
 `ts...`, `ts-login`, `ts-off`, and `+ts!` for a Tailscale health warning.
-Local degraded display states must persist for two seconds before publication;
-recovery is immediate. Routine route events preserve the last confirmed WAN
-verdict while rechecking. Internet failure requires at least three failed
+Local degraded states are published immediately, without display debounce;
+recovery is immediate. Route events show `checking` while rechecking.
+`exit-down` means the selected exit node is reported offline;
+`ts-unavailable` means the daemon cannot be reached and `ts-unknown` means its
+status could not be read reliably. Internet failure requires at least three failed
 checks across rotating targets and at least three seconds of sustained failure
 measured from the first failed attempt's start. Confirmed `no-inet` bypasses the
-extra display delay: a silent packet-dropping outage normally appears in about
-3.5–4.5 seconds, depending on when it starts relative to the next probe.
+extra display delay: a silent packet-dropping outage normally appears within
+about 5–6 seconds, depending on the probe phase and event-loop scheduling.
 
 - `down`, `no-ip`, and `no-route` distinguish local failures.
 - Reachability means a public TCP endpoint responded. This is not a DNS or
   captive portal test.
 - `no-dns` reports missing IPv4 resolver configuration (or a Tailscale-only
-  resolver while Tailscale is stopped), not a failed DNS lookup.
+  resolver while Tailscale is stopped), or a failed local IPv4 resolver TCP
+  listener check (including systemd-resolved's 127.0.0.53), not a failed DNS lookup.
 - A trailing `!` on `+ts` indicates a health warning from tailscaled.
 
 Link, address, route, policy-rule, and resolver-file changes wake the event loop
 directly. Tailscale uses its notification bus and asynchronous status snapshots;
 there is no blocking LocalAPI read in the rendering path. A disconnected bus is
-retried on the existing one-second watchdog. Local events are read immediately;
+retried within 500ms, with asynchronous snapshots every 500ms to catch peer path
+changes that do not emit notifications. Unchanged status text is not repainted.
+Local events are read immediately;
 silent upstream outages necessarily require measurement: the heartbeat runs
-every second, with one-second timeouts and 250ms retries after failures. This
+every second, with 1.5-second timeouts and 250ms retries after failures. This
 uses more frequent small TCP connections than the previous five-second cadence.
 The sustained-failure gate above
 filters brief outages. Successful checks clear the warning immediately.
