@@ -20,13 +20,15 @@ xinput --set-prop 'pointer:''compx L7 Air' 'libinput Accel Speed' 0 >/dev/null 2
 # helper xinitrc, rvx and pywal16 all use, so the order never drifts.
 "$HOME/.local/bin/xrdb-reload"
 
-# Restore the primary monitor's high refresh rate if it is connected.
-if xrandr --query | grep -q '^HDMI-0 connected'; then
-    xrandr --output HDMI-0 --mode 1920x1080 --rate 240 2>/dev/null || true
-fi
-
-# Generate the wallpaper-colored tint2 config and start one panel per monitor.
-"$HOME/.local/bin/tint2-recolor" &
+# Let vxwm start without waiting for the external monitor's mode switch.
+# Start tint2 after the switch so it sees the final monitor geometry.
+setup_displays_and_panels() {
+    if xrandr --query | grep -q '^HDMI-0 connected'; then
+        xrandr --output HDMI-0 --mode 1920x1080 --rate 240 2>/dev/null || true
+    fi
+    "$HOME/.local/bin/tint2-recolor"
+}
+setup_displays_and_panels &
 
 # Wallpaper: reuse the cached path from the last time wal set one
 # (~/.cache/wal/wal is a plain-text file containing that path) and blit it
