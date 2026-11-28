@@ -59,15 +59,13 @@ _, x, y = pointer.get_position()
 monitor = display.get_monitor_at_point(x, y)
 if monitor:
     geometry = monitor.get_geometry()
-    # vxwm centers new windows as it manages them, so request the final
-    # position after mapping rather than racing its initial placement.
-    def place():
-        width, height = window.get_size()
-        # Align near the date, keeping a margin from the monitor edge.
-        left = max(geometry.x + 16, min(x + 40 - width, geometry.x + geometry.width - width - 16))
-        top = max(geometry.y, geometry.y + geometry.height - 39 - height - 12)
-        window.move(left, top)
-        return False
-    window.connect('map-event', lambda *_: GLib.timeout_add(100, place) and False)
+    # Measure visible contents without mapping the popup. Since this is an
+    # unmanaged popup, the requested position is honored on its first frame.
+    calendar.show()
+    _, natural = window.get_preferred_size()
+    width, height = natural.width, natural.height
+    left = max(geometry.x + 16, min(x + 40 - width, geometry.x + geometry.width - width - 16))
+    top = max(geometry.y, geometry.y + geometry.height - 39 - height - 12)
+    window.move(left, top)
 window.show_all()
 Gtk.main()
