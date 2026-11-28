@@ -38,8 +38,8 @@ try:
 except (OSError, KeyError, ValueError):
     bg, fg, accent = '#1a1b26', '#c0caf5', '#7aa2f7'
 
-window = Gtk.Window(title='Calendar')
-window.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+window = Gtk.Window(type=Gtk.WindowType.POPUP, title='Calendar')
+window.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
 window.set_position(Gtk.WindowPosition.NONE)
 window.set_border_width(12)
 window.set_resizable(False)
@@ -51,7 +51,6 @@ window.connect('key-press-event', lambda _w, e: Gtk.main_quit() if e.keyval == G
 css = Gtk.CssProvider()
 css.load_from_data(('window, calendar { background: %s; color: %s; font: 13pt "JetBrainsMono Nerd Font"; } calendar:selected { background: %s; }' % (bg, fg, accent)).encode())
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-window.show_all()
 # Tint2 passes no clock geometry. Its click leaves the pointer over the clock,
 # so anchor the popup to that monitor and above the 36px panel and 3px margin.
 display = Gdk.Display.get_default()
@@ -60,11 +59,15 @@ _, x, y = pointer.get_position()
 monitor = display.get_monitor_at_point(x, y)
 if monitor:
     geometry = monitor.get_geometry()
-    _, natural = window.get_preferred_size()
-    width, height = natural.width, natural.height
-    # The click is within the date; align the popup near its right edge while
-    # keeping a comfortable margin from the monitor edge.
-    left = max(geometry.x + 16, min(x + 40 - width, geometry.x + geometry.width - width - 16))
-    top = max(geometry.y, geometry.y + geometry.height - 39 - height - 12)
-    window.move(left, top)
+    # vxwm centers new windows as it manages them, so request the final
+    # position after mapping rather than racing its initial placement.
+    def place():
+        width, height = window.get_size()
+        # Align near the date, keeping a margin from the monitor edge.
+        left = max(geometry.x + 16, min(x + 40 - width, geometry.x + geometry.width - width - 16))
+        top = max(geometry.y, geometry.y + geometry.height - 39 - height - 12)
+        window.move(left, top)
+        return False
+    window.connect('map-event', lambda *_: GLib.timeout_add(100, place) and False)
+window.show_all()
 Gtk.main()
