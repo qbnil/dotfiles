@@ -9,7 +9,7 @@ border_color = $s3 100
 
 # Panel position and size - the short strip sits directly beside main tint2.
 panel_position = bottom left horizontal
-panel_size = 316 36
+panel_size = 318 36
 panel_margin = 8 3
 panel_monitor = $MON
 panel_padding = 6 0 6
