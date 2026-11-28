@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Wallpaper-colored rofi applets for vxwm."""
+import json
 import os
 import pathlib
 import shutil
@@ -111,8 +112,37 @@ def password():
     choice = menu('Passwords (copies for 45 seconds)', entries)
     if choice: run('pass', 'show', '-c', choice)
 
+def obsidian():
+    action = menu('Obsidian', ['󰠮  Open Obsidian', '󰱼  Find a note'])
+    if action.endswith('Open Obsidian'):
+        run('obsidian')
+        return
+    if not action.endswith('Find a note'):
+        return
+    registry = pathlib.Path(os.environ.get('XDG_CONFIG_HOME', HOME / '.config')) / 'obsidian/obsidian.json'
+    try:
+        vaults = [pathlib.Path(v['path']) for v in json.loads(registry.read_text()).get('vaults', {}).values()
+                  if v.get('path') and pathlib.Path(v['path']).is_dir()]
+    except (OSError, ValueError, TypeError):
+        notify('Could not read the Obsidian vault registry'); return
+    if not vaults:
+        notify('No registered Obsidian vaults found'); return
+    vault = vaults[0]
+    if len(vaults) > 1:
+        picked = menu('Select vault', [str(v) for v in vaults])
+        if not picked: return
+        vault = pathlib.Path(picked)
+    if sum(v.name == vault.name for v in vaults) > 1:
+        notify('Vault names must be unique for Obsidian URI links'); return
+    notes = sorted(p.relative_to(vault) for p in vault.rglob('*.md')
+                   if not any(part.startswith('.') for part in p.relative_to(vault).parts))
+    picked = menu('Find note', [str(n) for n in notes])
+    if picked:
+        query = urllib.parse.urlencode({'vault': vault.name, 'file': picked})
+        run('xdg-open', 'obsidian://open?' + query)
+
 def main():
-    modes = ['󰸉  Wallpaper', '󰖩  Network', '󰂯  Bluetooth', '󰅍  Clipboard', '󰹑  Screenshot', '󰄡  Android MTP', '  Power', '󰌌  Keyboard layout', '󰆍  Terminal', '󰏘  Launcher style', '󰖯  Window switcher', '󰌾  Passwords', '󰍉  Web search', '󰑴  Academic search', '󰓅  Processes']
+    modes = ['󰸉  Wallpaper', '󰖩  Network', '󰂯  Bluetooth', '󰅍  Clipboard', '󰹑  Screenshot', '󰄡  Android MTP', '  Power', '󰌌  Keyboard layout', '󰆍  Terminal', '󰏘  Launcher style', '󰖯  Window switcher', '󰌾  Passwords', '󰠮  Obsidian', '󰍉  Web search', '󰑴  Academic search', '󰓅  Processes']
     choice = menu('Applets', modes)
     if not choice: return
     if choice.endswith('Wallpaper'): run('wallpapermenu')
@@ -129,6 +159,7 @@ def main():
     elif choice.endswith('Launcher style'): styles()
     elif choice.endswith('Window switcher'): run(*(BASE + ['-show', 'window']))
     elif choice.endswith('Passwords'): password()
+    elif choice.endswith('Obsidian'): obsidian()
     elif choice.endswith('Academic search'): search('sc')
     elif choice.endswith('Web search'): search('gg')
     elif choice.endswith('Processes'): processes()
