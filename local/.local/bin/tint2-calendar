@@ -18,14 +18,29 @@ except (OSError, KeyError, ValueError):
 
 window = Gtk.Window(title='Calendar')
 window.set_type_hint(Gdk.WindowTypeHint.DIALOG)
-window.set_position(Gtk.WindowPosition.MOUSE)
+window.set_position(Gtk.WindowPosition.NONE)
 window.set_border_width(12)
 window.set_resizable(False)
-window.add(Gtk.Calendar())
+calendar = Gtk.Calendar()
+calendar.set_size_request(350, 250)
+window.add(calendar)
 window.connect('destroy', Gtk.main_quit)
 window.connect('key-press-event', lambda _w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else False)
 css = Gtk.CssProvider()
 css.load_from_data(('window, calendar { background: %s; color: %s; font: 13pt "JetBrainsMono Nerd Font"; } calendar:selected { background: %s; }' % (bg, fg, accent)).encode())
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 window.show_all()
+# Tint2 passes no clock geometry. Its click leaves the pointer over the clock,
+# so anchor the popup to that monitor and above the 36px panel and 3px margin.
+display = Gdk.Display.get_default()
+pointer = display.get_default_seat().get_pointer()
+_, x, y = pointer.get_position()
+monitor = display.get_monitor_at_point(x, y)
+if monitor:
+    geometry = monitor.get_geometry()
+    _, natural = window.get_preferred_size()
+    width, height = natural.width, natural.height
+    left = max(geometry.x, min(x - width // 2, geometry.x + geometry.width - width))
+    top = max(geometry.y, geometry.y + geometry.height - 39 - height - 4)
+    window.move(left, top)
 Gtk.main()
