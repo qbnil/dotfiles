@@ -64,7 +64,7 @@ border_color_pressed = $ac 80
 
 #-------------------------------------
 # Panel
-panel_items = LFEEEEEEEEEEEEEEES
+panel_items = LFEEEEEEEEEEEEEECES
 panel_monitor = $MON
 panel_position = bottom right horizontal
 panel_size = 83% 36
@@ -172,6 +172,8 @@ launcher_item_app = rmpc.desktop
 launcher_item_app = /usr/share/applications/okularApplication_pdf.desktop
 launcher_item_app = htop.desktop
 launcher_item_app = /usr/share/applications/xcolor.desktop
+launcher_item_app = ai.storyteller.gridcraft.desktop
+launcher_item_app = ai.storyteller.wordcraft.desktop
 
 #-------------------------------------
 # Separators
@@ -426,3 +428,12 @@ tooltip_padding = 2 2
 tooltip_background_id = 5
 tooltip_font_color = $fg 100
 tooltip_font = JetBrainsMono Nerd Font 11
+
+# Click the date and time to open the calendar.
+time1_format = %a %d %b %H:%M
+time1_font = JetBrainsMono Nerd Font 10
+clock_font_color = $fg 100
+clock_padding = 5 0
+clock_background_id = 0
+clock_lclick_command = tint2-calendar
+clock_tooltip = %A %d %B %Y

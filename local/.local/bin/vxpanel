@@ -3313,9 +3313,9 @@ class Panel(Gtk.Window):
         root.pack_start(left, False, False, 0); root.pack_start(right, True, True, 0)
         self.connect("destroy", Gtk.main_quit)
         self.connect("key-press-event", lambda w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else None)
-        self.show_all()
         idx = next((i for i, p in enumerate(PAGES) if p[0] == start), 0)
         self.side.select_row(self.side.get_row_at_index(idx))
+        self.show_all()
 
     def select(self, _, r):
         if r is None: return

@@ -48,4 +48,4 @@ if sink:
     if match:
         volume = f"V:{match.group(1)}{muted}"
 
-print(" ".join(x for x in (ts, battery, volume, datetime.now().strftime("%H:%M")) if x))
+print(" ".join(x for x in (ts, battery, volume) if x))

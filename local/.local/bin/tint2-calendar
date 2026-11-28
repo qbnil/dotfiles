@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Small calendar popup, using the current pywal colors."""
+import json
+import os
+import gi
+
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, Gdk
+
+try:
+    with open(os.path.expanduser('~/.cache/wal/colors.json')) as f:
+        colors = json.load(f)
+    bg = colors['special']['background']
+    fg = colors['special']['foreground']
+    accent = colors['colors']['color4']
+except (OSError, KeyError, ValueError):
+    bg, fg, accent = '#1a1b26', '#c0caf5', '#7aa2f7'
+
+window = Gtk.Window(title='Calendar')
+window.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+window.set_position(Gtk.WindowPosition.MOUSE)
+window.set_border_width(12)
+window.set_resizable(False)
+window.add(Gtk.Calendar())
+window.connect('destroy', Gtk.main_quit)
+window.connect('key-press-event', lambda _w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else False)
+css = Gtk.CssProvider()
+css.load_from_data(('window, calendar { background: %s; color: %s; font: 13pt "JetBrainsMono Nerd Font"; } calendar:selected { background: %s; }' % (bg, fg, accent)).encode())
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+window.show_all()
+Gtk.main()

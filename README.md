@@ -60,6 +60,8 @@ the current pywal palette. `tint2-recolor` generates per-monitor configs from
 `~/.config/tint2/tint2rc.tpl` and `tint2rc.zlstatus-bottom`; edit those templates,
 not the generated `tint2rc` files. Launcher entries for uninstalled applications
 may need adjustment on a new machine.
+Click the date and time to open the GTK calendar. The launcher also includes
+Gridcraft and Wordcraft when their desktop entries are installed.
 
 - **Super+D** opens the rofi application launcher; **Super+Shift+D** opens the applet menu.
 - Applets provide search, processes, clipboard, screenshots, power, windows,

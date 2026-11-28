@@ -28,8 +28,8 @@ FALLBACK_COLORS = [
     "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5",
 ]
 
-PANEL_ITEMS_ALL = "panel_items = LFEEEEEEEEEEEEEEES"  # with systray (primary)
-PANEL_ITEMS_NOSYSTRAY = "panel_items = LFEEEEEEEEEEEEEEE"  # without systray
+PANEL_ITEMS_ALL = "panel_items = LFEEEEEEEEEEEEEECES"  # with systray (primary)
+PANEL_ITEMS_NOSYSTRAY = "panel_items = LFEEEEEEEEEEEEEECE"  # without systray
 
 
 def load():

@@ -25,6 +25,7 @@ flameshot
 go
 grub
 grub-btrfs
+gtk3
 hsetroot
 htop
 imagemagick
@@ -61,6 +62,7 @@ pipewire-alsa
 pipewire-jack
 podman
 python-xlib
+python-gobject
 qemu-desktop
 redshift
 reflector
