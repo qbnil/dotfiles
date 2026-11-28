@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Apply the reusable Obsidian settings to a chosen vault, preserving backups."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import sys
+import time
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('vault', type=Path, help='existing vault directory')
+    args = parser.parse_args()
+    vault = args.vault.expanduser().resolve()
+    template = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'obsidian-vault-template'
+    if not vault.is_dir() or not (template / '.obsidian').is_dir():
+        parser.error('vault directory or installed settings template does not exist')
+
+    base = '.obsidian-settings-backup-' + time.strftime('%Y%m%d-%H%M%S')
+    backup = vault / base
+    suffix = 0
+    while backup.exists() or backup.is_symlink():
+        suffix += 1
+        backup = vault / f'{base}-{suffix}'
+    copied = []
+    for source in sorted(template.rglob('*')):
+        if not source.is_file():
+            continue
+        relative = source.relative_to(template)
+        target = vault / relative
+        if target.exists() or target.is_symlink():
+            saved = backup / relative
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_symlink():
+                saved.symlink_to(os.readlink(target))
+                target.unlink()
+            elif target.is_file():
+                shutil.copy2(target, saved)
+            else:
+                raise RuntimeError(f'Not a file: {target}')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        copied.append(str(relative))
+
+    # Pywal writes this file afresh whenever the wallpaper palette changes.
+    snippet = vault / '.obsidian/snippets/colors-obsidian.css'
+    if snippet.exists() or snippet.is_symlink():
+        saved = backup / snippet.relative_to(vault)
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        if snippet.is_symlink():
+            saved.symlink_to(os.readlink(snippet))
+            snippet.unlink()
+        else:
+            shutil.copy2(snippet, saved)
+            snippet.unlink()
+    snippet.symlink_to(Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'wal/colors-obsidian.css')
+    print(f'Applied {len(copied)} settings files to {vault}')
+    print(f'Backups: {backup}' if backup.exists() else 'No existing settings were replaced.')
+    print('Restart Obsidian. If colors are missing, generate a pywal palette first.')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, RuntimeError) as exc:
+        print(f'obsidian-vault-setup: {exc}', file=sys.stderr)
+        sys.exit(1)

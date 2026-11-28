@@ -1,0 +1,9 @@
+* Make settings and floating windows completely rectangular */
+body {
+    --modal-radius: 0px;
+}
+
+/* Catch the command palette, search, and other prompt overlays */
+.modal, .prompt {
+    border-radius: 0px !important;
+}

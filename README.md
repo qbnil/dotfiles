@@ -121,6 +121,27 @@ stow -D config local    # remove links
 
 ## Custom programs
 
+### Reusable Obsidian vault settings
+
+The optional template in `~/.config/obsidian-vault-template` contains the
+editor settings, Minimal theme, installed community plugin code, selected theme
+settings, CSS snippets and `.obsidian.vimrc`. It does not include notes,
+workspace history, RSS subscriptions, credentials or other vault content.
+To apply it to any existing vault, **close Obsidian first**, then run:
+
+```sh
+obsidian-vault-setup /path/to/your/vault
+```
+
+Files that would be replaced are copied to a timestamped
+`.obsidian-settings-backup-*` directory inside the vault. Other files are left
+alone. This replaces the vault's selected settings and enabled-plugin list;
+review the template before applying it to a configured vault. The pywal color
+snippet is linked to `~/.cache/wal/colors-obsidian.css`, which is generated
+when pywal creates a palette. JetBrainsMono Nerd Font is in the installer font
+list. Community plugin code runs inside Obsidian: review it before enabling it
+on a new installation, and update plugins through Obsidian when appropriate.
+
 The following source trees live under `src/` and are rebuilt on a new machine:
 
 - `src/vxwm`

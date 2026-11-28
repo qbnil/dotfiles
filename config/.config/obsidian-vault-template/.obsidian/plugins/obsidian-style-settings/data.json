@@ -1,0 +1,22 @@
+{
+  "minimal-style@@window-title-off": false,
+  "minimal-style@@tabs-style": "tabs-plain-square",
+  "minimal-style@@sidebar-tabs-style": "sidebar-tabs-plain-square",
+  "minimal-style@@ribbon-style": "ribbon-hidden",
+  "minimal-style@@sidebar-tabs-names": "tab-names-off",
+  "minimal-style@@active-line-on": false,
+  "minimal-style@@vault-profile-display": "vault-profile-default",
+  "minimal-style@@callouts-style": "callouts-default",
+  "minimal-style@@tag-radius": "14px",
+  "minimal-style@@row-hover": false,
+  "minimal-style@@bases-table-header-icon-display": "flex",
+  "minimal-style@@link-color@@light": "#8BD2D2",
+  "minimal-style@@link-external-color@@dark": "#EAB082",
+  "title@@vibrant": true,
+  "title@@dim-light-mode": false,
+  "title@@disable-tooltip-animation": false,
+  "title@@button-shapes-mobile": true,
+  "minimal-advanced@@mobile-toolbar-off": false,
+  "minimal-style@@tab-stacked-spine-order": "row",
+  "minimal-style@@checkbox-shape": "checkbox-circle"
+}

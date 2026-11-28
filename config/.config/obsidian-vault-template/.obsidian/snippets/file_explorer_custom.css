@@ -1,0 +1,25 @@
+/* Target strictly the File Explorer view */
+.workspace-leaf-content[data-type="file-explorer"] {
+    /* Adjust vertical spacing inside explorer items (Top Right Bottom Left) */
+    --nav-item-padding: 1px 0px 1px 10px;
+
+    /* Align folder names and file names on the same level */
+    --nav-indentation-guide-width: 0px;
+}
+
+/* Remove rounded corners from highlighted/active files and folders */
+.workspace-leaf-content[data-type="file-explorer"] .nav-file-title,
+.workspace-leaf-content[data-type="file-explorer"] .nav-folder-title {
+    border-radius: 0px !important;
+}
+
+/* Ensure folder titles align flush with children files */
+.workspace-leaf-content[data-type="file-explorer"] .nav-folder-title {
+    padding-left: 10px !important;
+}
+
+/* Remove extra margins on child lists */
+.workspace-leaf-content[data-type="file-explorer"] .nav-folder-children {
+    margin-left: 0px !important;
+    padding-left: 12px !important;
+}

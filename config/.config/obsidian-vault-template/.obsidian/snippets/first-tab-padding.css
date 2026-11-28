@@ -1,0 +1,4 @@
+/* Give the first note tab the same breathing room as the other tabs. */
+.workspace .mod-root .workspace-tab-header-container-inner > .workspace-tab-header:first-child .workspace-tab-header-inner {
+    padding-left: 18px !important;
+}

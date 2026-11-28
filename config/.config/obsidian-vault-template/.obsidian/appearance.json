@@ -1,0 +1,18 @@
+{
+  "theme": "obsidian",
+  "interfaceFontFamily": "JetBrainsMono Nerd Font",
+  "textFontFamily": "JetBrainsMono Nerd Font",
+  "monospaceFontFamily": "JetBrainsMono Nerd Font",
+  "showViewHeader": true,
+  "cssTheme": "Minimal",
+  "accentColor": "#757575",
+  "nativeMenus": false,
+  "enabledCssSnippets": [
+    "colors-obsidian",
+    "file_explorer_custom",
+    "windows",
+    "first-tab-padding"
+  ],
+  "baseFontSize": 16,
+  "showRibbon": true
+}
