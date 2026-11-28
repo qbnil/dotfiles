@@ -6,6 +6,8 @@ bc
 brightnessctl
 btop
 btrfs-progs
+bluez
+bluez-utils
 calligra
 clinfo
 cmatrix
@@ -62,11 +64,13 @@ python-xlib
 qemu-desktop
 redshift
 reflector
+rofi
 rmpc
 snapper
 sudo
 tailscale
 telegram-desktop
+tint2
 tor
 vdpauinfo
 virt-manager

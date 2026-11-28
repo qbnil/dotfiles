@@ -190,8 +190,8 @@ print_success "Essential tools installed"
 print_status "Installing build dependencies, X11 stack, fonts and base apps..."
 
 BUILD_DEPS=(libx11 libxft libxinerama libxrender libxcb fontconfig freetype2 imlib2 pkgconf zig
-            libxcomposite libxdamage libxext libxfixes libxrandr libxi
-            giflib libjpeg-turbo libpng zlib meson ninja cmake)
+             libxcomposite libxdamage libxext libxfixes libxrandr libxi
+             giflib libjpeg-turbo libpng zlib meson ninja cmake pango cairo glib2 librsvg startup-notification)
 
 X_PKGS=(xorg-server xorg-xinit xorg-xrandr xorg-xsetroot xorg-xrdb xorg-xset xorg-xprop
         xorg-xinput xorg-xev xf86-input-libinput xclip xdotool xcompmgr xwallpaper mesa)
@@ -476,11 +476,6 @@ fi
 # ----------------------------------------------------------------------------
 print_status "Building custom programs from ./src..."
 
-for b in dmenu dmenu_run stest st vxwm zlstatus nsxiv slock dmenu-win skippy-xd; do
-    if [ -e "$HOME/.local/bin/$b" ]; then
-        rm -f "$HOME/.local/bin/$b"
-    fi
-done
 hash -r
 
 build_user_make() {
@@ -585,7 +580,29 @@ build_skippy_xd() {
     fi
 }
 
+# Build the pinned upstream release with our launcher and task-menu patches.
+# Work outside the repository; do not modify an existing source checkout.
+build_tint2() {
+    local tmp log=/tmp/dotfiles-build-tint2.log
+    tmp="$(mktemp -d)"
+    print_status "Building patched tint2 17.0.2..."
+    if ( git clone --quiet https://gitlab.com/o9000/tint2.git "$tmp/source" \
+         && git -C "$tmp/source" checkout --quiet f8f9c18cef88239688c62fdba70db9b082e1f0f4 \
+         && git -C "$tmp/source" apply "$DOTFILES_DIR/bootstrap/patches/tint2-17.0.2.patch" \
+         && cmake -S "$tmp/source" -B "$tmp/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_TINT2CONF=OFF -DENABLE_EXTRA_THEMES=OFF \
+         && cmake --build "$tmp/build" -j"$JOBS" \
+         && install -Dm755 "$tmp/build/tint2" "$HOME/.local/bin/tint2" ) >"$log" 2>&1; then
+        print_success "patched tint2 -> ~/.local/bin/tint2"
+    else
+        print_error "Patched tint2 build failed; see $log"
+        tail -n 30 "$log" || true
+        FAILED_BUILDS+=("tint2")
+    fi
+    rm -rf "$tmp"
+}
+
 build_user_make vxwm "$DOTFILES_DIR/src/vxwm"
+build_tint2
 build_user_make dmenu "$DOTFILES_DIR/src/dmenu"
 build_user_make st "$DOTFILES_DIR/src/st-terminal"
 build_user_make nsxiv "$DOTFILES_DIR/src/nsxiv"
@@ -728,15 +745,6 @@ systemctl --user enable --now pipewire pipewire-pulse wireplumber 2>/dev/null \
 # MPD user service (playlist_directory is ~/music/playlists, created above)
 systemctl --user enable --now mpd 2>/dev/null \
     || print_warning "Could not enable mpd now; it will start on next login"
-
-# zlstatus draws the vxwm bar text. Enable it so it also starts under a display
-# manager; xinitrc restarts it once X is up. The unit runs the installed
-# ~/.local/bin/zlstatus, which install.sh builds below.
-if [ -f "$HOME/.config/systemd/user/zlstatus.service" ]; then
-    systemctl --user daemon-reload 2>/dev/null || true
-    systemctl --user enable zlstatus.service 2>/dev/null \
-        || print_warning "Could not enable zlstatus.service; it will be started by xinitrc"
-fi
 
 # Don't fight an existing network stack: switching to NetworkManager while
 # systemd-networkd/dhcpcd/iwd manages the VM's NIC can kill the connection.
