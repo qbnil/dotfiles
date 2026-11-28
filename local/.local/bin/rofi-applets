@@ -138,7 +138,7 @@ def obsidian():
                    if not any(part.startswith('.') for part in p.relative_to(vault).parts))
     picked = menu('Find note', [str(n) for n in notes])
     if picked:
-        query = urllib.parse.urlencode({'vault': vault.name, 'file': picked})
+        query = urllib.parse.urlencode({'vault': vault.name, 'file': picked}, quote_via=urllib.parse.quote)
         run('xdg-open', 'obsidian://open?' + query)
 
 def main():
