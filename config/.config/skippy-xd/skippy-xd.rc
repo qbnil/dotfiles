@@ -5,12 +5,12 @@
 desktops = -1
 
 [layout]
-# Place every preview at the window's real position, scaled to the focused
-# monitor (cosmos). A grid (rect) can only order the previews, so windows at
-# the same height ended up in different rows. With `desktops = -1` the tag
-# offset is skipped, so previews of windows on other tags stay on this monitor.
-switchLayout = cosmos
-exposeLayout = cosmos
+# Pack previews into rows rather than preserving gaps between original window
+# positions, and enlarge them when there are only a few windows.
+switchLayout = compactrect
+exposeLayout = compactrect
+minDistance = 36
+upscaleWindows = true
 
 
 [multimonitor]

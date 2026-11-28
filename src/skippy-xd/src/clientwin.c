@@ -754,20 +754,38 @@ clientwin_draw_controls(ClientWin *cw) {
 	XGlyphInfo je, ce;
 	XftTextExtentsUtf8(ps->dpy, font, (FcChar8 *)jump, strlen(jump), &je);
 	XftTextExtentsUtf8(ps->dpy, font, (FcChar8 *)close, strlen(close), &ce);
-	int height = font->ascent + font->descent + 10;
+	int line_height = font->ascent + font->descent;
+	int height = line_height * 2 + 14;
 	int jw = je.xOff + 18, cw_width = ce.xOff + 18;
 	if (jw + cw_width + 24 > cw->mini.width || height + 48 > cw->mini.height)
-		return; /* The title still contains both shortcuts on tiny previews. */
+		return;
 	int y = cw->mini.height - height - 8;
 	/* One understated, borderless information strip instead of colored badges. */
 	XRenderFillRectangle(ps->dpy, PictOpOver, cw->destination, &neutral,
-			8, y, jw + cw_width + 8, height);
+			8, y, cw->mini.width - 16, height);
 	XftDraw *draw = XftDrawCreate(ps->dpy, cw->pixmap, mw->visual, mw->colormap);
 	XftColor color;
 	if (XftColorAllocValue(ps->dpy, mw->visual, mw->colormap, &white, &color)) {
+		int title_len = 0;
+		FcChar8 *title = wm_get_window_title(ps, cw->wid_client, &title_len);
+		long desktop = wm_get_window_desktop(ps, cw->wid_client);
+		char tag[32];
+		if (desktop < 0) snprintf(tag, sizeof tag, "[*] ");
+		else snprintf(tag, sizeof tag, "[%ld] ", desktop + 1);
+		XRectangle clip = { 10, y, cw->mini.width - 20, height };
+		XftDrawSetClipRectangles(draw, 0, 0, &clip, 1);
+		XGlyphInfo tag_extents;
+		XftTextExtentsUtf8(ps->dpy, font, (FcChar8 *)tag, strlen(tag), &tag_extents);
 		XftDrawStringUtf8(draw, &color, font, 17, y + 5 + font->ascent,
+				(FcChar8 *)tag, strlen(tag));
+		if (title) {
+			XftDrawStringUtf8(draw, &color, font, 17 + tag_extents.xOff,
+					y + 5 + font->ascent, title, title_len);
+			free(title);
+		}
+		XftDrawStringUtf8(draw, &color, font, 17, y + 9 + line_height + font->ascent,
 				(FcChar8 *)jump, strlen(jump));
-		XftDrawStringUtf8(draw, &color, font, 25 + jw, y + 5 + font->ascent,
+		XftDrawStringUtf8(draw, &color, font, 25 + jw, y + 9 + line_height + font->ascent,
 				(FcChar8 *)close, strlen(close));
 		XftColorFree(ps->dpy, mw->visual, mw->colormap, &color);
 	}
@@ -928,8 +946,6 @@ clientwin_repaint(ClientWin *cw, const XRectangle *pbound)
 			}
 		}
 
-		if (ps->o.tooltip_show && ps->o.mode != PROGMODE_PAGING)
-			tooltip_draw(cw->tooltip, ps->o.multiselect? cw->multiselect: cw->focused);
 	}
 
 	clientwin_draw_controls(cw);
@@ -1130,9 +1146,6 @@ clientwin_map(ClientWin *cw) {
 	XRaiseWindow(ps->dpy, cw->mini.window);
 	cw->mapped = true;
 
-	if (ps->o.tooltip_show && ps->o.mode != PROGMODE_PAGING
-			&& cw->paneltype == WINTYPE_WINDOW)
-		clientwin_tooltip(cw);
 }
 
 void
@@ -1294,14 +1307,8 @@ clientwin_tooltip(ClientWin *cw) {
 			else
 				snprintf(tag, sizeof tag, "[%ld] ", desktop + 1);
 
-			/* Show the one-key quick-select marker (if any) first. */
 			char prefix[128];
-			if (cw->quick_label[0])
-				snprintf(prefix, sizeof prefix,
-						"%s Switch | Shift+%s Close | Q Close selected  %s",
-						cw->quick_label, cw->quick_label, tag);
-			else
-				snprintf(prefix, sizeof prefix, "%s", tag);
+			snprintf(prefix, sizeof prefix, "%s", tag);
 
 			size_t prefixlen = strlen(prefix);
 			char *tagged = malloc(prefixlen + (size_t)len + 1);

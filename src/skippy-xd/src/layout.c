@@ -61,6 +61,69 @@ static void layout_cosmos(dlist *windows,
 		MonitorCoord monitor,
 		unsigned int *total_width, unsigned int *total_height, int distance);
 
+/* Select the number of columns that gives the largest common preview scale.
+ * Keep each window's aspect ratio and stable positional ordering. */
+static void
+layout_smart(dlist *windows, MonitorCoord monitor,
+        unsigned int *total_width, unsigned int *total_height, int distance)
+{
+    int count = 0, best_cols = 1;
+    float best_scale = 0;
+    foreach_dlist(dlist_first(windows)) count++;
+    if (!count) { *total_width = *total_height = 1; return; }
+    ClientWin **items = calloc(count, sizeof(*items));
+    if (!items) { *total_width = *total_height = 1; return; }
+    int i = 0;
+    foreach_dlist(dlist_first(windows)) items[i++] = iter->data;
+    for (int cols = 1; cols <= count; cols++) {
+        int width = 0, height = 0;
+        for (int start = 0; start < count; start += cols) {
+            int roww = 0, rowh = 0, end = MIN(start + cols, count);
+            for (int j = start; j < end; j++) {
+                roww += items[j]->src.width;
+                rowh = MAX(rowh, items[j]->src.height);
+            }
+            roww += (end - start - 1) * distance;
+            width = MAX(width, roww);
+            height += rowh;
+            if (start) height += distance;
+        }
+        if (width <= 0 || height <= 0) continue;
+        float scale = fminf((float)monitor.width / width, (float)monitor.height / height);
+        if (scale > best_scale) { best_scale = scale; best_cols = cols; }
+    }
+    int width = 0, height = 0;
+    for (int start = 0; start < count; start += best_cols) {
+        int roww = 0, rowh = 0, end = MIN(start + best_cols, count);
+        for (int j = start; j < end; j++) {
+            roww += items[j]->src.width;
+            rowh = MAX(rowh, items[j]->src.height);
+        }
+        roww += (end - start - 1) * distance;
+        width = MAX(width, roww);
+        height += rowh + (start ? distance : 0);
+    }
+    int y = 0;
+    for (int start = 0; start < count; start += best_cols) {
+        int roww = 0, rowh = 0, end = MIN(start + best_cols, count);
+        for (int j = start; j < end; j++) {
+            roww += items[j]->src.width;
+            rowh = MAX(rowh, items[j]->src.height);
+        }
+        roww += (end - start - 1) * distance;
+        int x = (width - roww) / 2;
+        for (int j = start; j < end; j++) {
+            items[j]->x = x;
+            items[j]->y = y + (rowh - items[j]->src.height) / 2;
+            x += items[j]->src.width + distance;
+        }
+        y += rowh + distance;
+    }
+    *total_width = MAX(width, 1);
+    *total_height = MAX(height, 1);
+    free(items);
+}
+
 // Redirect to the configured expose layout.  The selected implementation
 // calculates cw->x, cw->y and the total dimensions from cw->src.x, cw->src.y.
 
@@ -120,8 +183,10 @@ layout_run(MainWin *mw, dlist *windows,
 		 * focus ring, so it is left untouched. */
 		dlist *ordered = dlist_dup(windows);
 		dlist_sort(ordered, sort_cw_by_position, 0);
-		layout_xd(ordered, total_width, total_height,
-				layout == LAYOUT_COMPACTRECT, mw->distance);
+		if (layout == LAYOUT_COMPACTRECT)
+			layout_smart(ordered, monitor, total_width, total_height, mw->distance);
+		else
+			layout_xd(ordered, total_width, total_height, false, mw->distance);
 		dlist_free(ordered);
 	}
 }
