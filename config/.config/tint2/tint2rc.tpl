@@ -181,7 +181,7 @@ separator = new
 separator_background_id = 0
 separator_color = $s3 100
 separator_style = empty
-separator_size = 8
+separator_size = 5
 
 separator = new
 separator_background_id = 0
