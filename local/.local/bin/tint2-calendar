@@ -2,10 +2,32 @@
 """Small calendar popup, using the current pywal colors."""
 import json
 import os
+import fcntl
+import signal
+import sys
 import gi
 
 gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk, Gdk
+from gi.repository import Gtk, Gdk, GLib
+
+# Keep the lock for the lifetime of the popup; a second clock click asks the
+# existing instance to close rather than opening another window.
+runtime = os.environ.get('XDG_RUNTIME_DIR', os.path.expanduser('~/.cache'))
+lock = open(os.path.join(runtime, 'tint2-calendar.lock'), 'a+')
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    lock.seek(0)
+    try:
+        os.kill(int(lock.read().strip()), signal.SIGUSR1)
+    except (ValueError, ProcessLookupError, PermissionError):
+        pass
+    sys.exit(0)
+lock.seek(0)
+lock.truncate()
+lock.write(str(os.getpid()))
+lock.flush()
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, Gtk.main_quit)
 
 try:
     with open(os.path.expanduser('~/.cache/wal/colors.json')) as f:
@@ -40,7 +62,9 @@ if monitor:
     geometry = monitor.get_geometry()
     _, natural = window.get_preferred_size()
     width, height = natural.width, natural.height
-    left = max(geometry.x, min(x - width // 2, geometry.x + geometry.width - width))
-    top = max(geometry.y, geometry.y + geometry.height - 39 - height - 4)
+    # The click is within the date; align the popup near its right edge while
+    # keeping a comfortable margin from the monitor edge.
+    left = max(geometry.x + 16, min(x + 40 - width, geometry.x + geometry.width - width - 16))
+    top = max(geometry.y, geometry.y + geometry.height - 39 - height - 12)
     window.move(left, top)
 Gtk.main()
