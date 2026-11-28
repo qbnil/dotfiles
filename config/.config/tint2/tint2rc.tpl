@@ -70,8 +70,8 @@ panel_position = bottom right horizontal
 panel_size = 83% 36
 # The main panel occupies the right side; the event-driven zlstatus strip is
 # adjacent on the left.
-panel_margin = 6 3
-panel_padding = 14 0 6
+panel_margin = 8 3
+panel_padding = 24 0 6
 panel_background_id = 1
 wm_menu = 0
 panel_dock = 0
