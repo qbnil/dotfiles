@@ -180,8 +180,8 @@ launcher_item_app = ai.storyteller.wordcraft.desktop
 separator = new
 separator_background_id = 0
 separator_color = $s3 100
-separator_style = line
-separator_size = 1
+separator_style = empty
+separator_size = 18
 
 separator = new
 separator_background_id = 0

@@ -29,7 +29,7 @@ FALLBACK_COLORS = [
 ]
 
 PANEL_ITEMS_ALL = "panel_items = LFEEEEEEEEEEEEEECES"  # with systray (primary)
-PANEL_ITEMS_NOSYSTRAY = "panel_items = LFEEEEEEEEEEEEEECE"  # without systray
+PANEL_ITEMS_NOSYSTRAY = "panel_items = LFEEEEEEEEEEEEEECE:"  # without systray; end spacer
 
 
 def load():
