@@ -1,0 +1,10 @@
+#!/bin/sh
+# tint2-vol - audio icon for a tint2 executor (icon only, no percentage).
+# Shows the volume glyph, or the muted glyph when muted.
+sink=$(pactl get-default-sink 2>/dev/null) || { printf '󰕾'; exit 0; }
+muted=$(pactl get-sink-mute "$sink" 2>/dev/null | awk '{print $NF}')
+if [ "$muted" = "yes" ]; then
+    printf '󰖀'
+else
+    printf '󰕾'
+fi

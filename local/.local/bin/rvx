@@ -1,0 +1,71 @@
+#!/bin/sh
+arg="${1:-}"
+
+if [ "$arg" != "-h" ]; then
+        echo "Run rvx -h for help"
+fi
+
+# Refresh the X resources the (re)started vxwm will load in loadxrdb():
+# pywal colours and vxpanel's cursor theme/DPI. xrdb is a live X server property,
+# so merging now guarantees the new WM picks up the current values. xrdb-reload
+# is the shared helper (same order as xinitrc and pywal16).
+reapply_colors() {
+        "$HOME/.local/bin/xrdb-reload"
+}
+
+# vxwm sets the desktop (root) cursor to a core cursor in setup(), so once the
+# new vxwm is up it must be re-themed. xsetroot reads Xcursor.theme from xrdb,
+# so this re-applies whatever cursor was last chosen. Detect the NEW vxwm by
+# polling _NET_SUPPORTING_WM_CHECK until its window id changes (the killed
+# WM's property may linger on the root).
+reapply_cursor() {
+        old="$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -o '0x[0-9a-f]*' | head -1)"
+        n=0
+        while [ "$n" -lt 100 ]; do
+                cur="$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -o '0x[0-9a-f]*' | head -1)"
+                if [ -n "$cur" ] && [ "$cur" != "$old" ]; then
+                        xsetroot -cursor_name left_ptr
+                        return 0
+                fi
+                sleep 0.1
+                n=$((n + 1))
+        done
+}
+
+# xcompmgr owns compositing. It has no config file: restart it with the same
+# options xinitrc uses. The short pause lets the old instance release the
+# overlay window before the new one selects it.
+restart_compositor() {
+        pkill -x xcompmgr 2>/dev/null
+        sleep 0.15
+        xcompmgr -Cc -t-1 -l-3 -r0 -o.5 >/dev/null 2>&1 &
+}
+
+if [ "$arg" = "-d" ]; then
+        killall vxwm 2>/dev/null
+        reapply_colors
+        dbus-run-session vxwm -ignoreautostart &
+        reapply_cursor
+        wait
+elif [ "$arg" = "-c" ]; then
+        restart_compositor
+elif [ "$arg" = "-h" ]; then
+        echo "rvx:                Ends the X session; run startx on the TTY to restart"
+        echo "rvx -d:             Restarts vxwm with dbus-run-session"
+        echo "rvx -c:             Restarts xcompmgr (compositor)"
+        echo "rvx -h:             Show this message"
+else
+        # Terminate the xinit client as well as vxwm so this works for sessions
+        # started by the older xinitrc loop. xinit then shuts down the X server.
+        xinit_pid="$(ps -eo pid=,args= | awk -v p="$HOME/.config/x11/xinitrc" '$2 == "xinit" && $3 == p { print $1; exit }')"
+        session_client=""
+        if [ -n "$xinit_pid" ]; then
+                session_client="$(ps -eo pid=,ppid=,args= | awk -v p="$xinit_pid" -v script="$HOME/.config/x11/xinitrc" '$2 == p && ($3 == "vxwm" || $3 ~ /\/vxwm$/ || ($3 ~ /(^|\/)sh$/ && $4 == script)) { print $1; exit }')"
+        fi
+        if [ -n "$session_client" ]; then
+                kill "$session_client"
+        else
+                echo "rvx: could not find the startx session; use the session logout command" >&2
+                exit 1
+        fi
+fi

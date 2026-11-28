@@ -37,8 +37,6 @@ Xft.lcdfilter: lcddefault
 
 ! --- Cursor (static fallback; ~/.config/vxpanel/Xresources is merged AFTER this
 !     file and overrides the theme/size chosen in vxpanel) ---
-Xcursor.theme: Adwaita
-Xcursor.size:  24
 STATIC
 
     printf '\n! --- pywal palette (generated) ---\n'

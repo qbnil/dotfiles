@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Event-driven Arch/tag/layout stream for the dedicated zlstatus strip.
+set -u
+
+render() {
+    local current="$1" layout_value="$2" occupied="$3" out tag label
+    out='<span font_desc="JetBrainsMono Nerd Font 18"></span>'
+    for tag in 1 2 3 4 5; do
+        label="$tag"
+        if (( occupied & (1 << (tag - 1)) )); then
+            label="<span underline=\"single\">$tag</span>"
+        fi
+        if [ "$tag" = "$current" ]; then
+            out="$out  [$label]"
+        else
+            out="$out   $label"
+        fi
+    done
+    layout_value=${layout_value//&/\&amp;}
+    layout_value=${layout_value//</\&lt;}
+    layout_value=${layout_value//>/\&gt;}
+    [ -n "$layout_value" ] && out="$out  $layout_value"
+    printf '%s\n' "$out"
+}
+
+current=1
+layout_value=""
+occupied=0
+while IFS= read -r line; do
+    case "$line" in
+        _NET_CURRENT_DESKTOP*)
+            value="${line##*= }"
+            current=$((value + 1))
+            ;;
+        VXWM_LAYOUT*)
+            layout_value="${line#*= \"}"
+            layout_value="${layout_value%\"}"
+            ;;
+        VXWM_OCCUPIED*)
+            value="${line##*= }"
+            [[ "$value" =~ ^[0-9]+$ ]] && occupied="$value"
+            ;;
+    esac
+    render "$current" "$layout_value" "$occupied"
+done < <(xprop -spy -root _NET_CURRENT_DESKTOP VXWM_LAYOUT VXWM_OCCUPIED 2>/dev/null)

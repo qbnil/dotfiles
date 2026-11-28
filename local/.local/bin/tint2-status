@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+import json
+import os
+import re
+import subprocess
+from datetime import datetime
+
+def run(*args):
+    try:
+        return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return ""
+
+ts = "-ts"
+try:
+    tailscale = subprocess.run(
+        ["tailscale", "status", "--json"], capture_output=True, text=True,
+        timeout=1, check=False,
+    )
+    data = json.loads(tailscale.stdout or "{}")
+    if data.get("BackendState") == "Running":
+        ts = "+ts"
+except (OSError, ValueError, subprocess.TimeoutExpired):
+    pass
+
+battery = ""
+for name in ("BAT0", "BAT1"):
+    path = f"/sys/class/power_supply/{name}/capacity"
+    try:
+        with open(path) as f:
+            battery = "B:" + f.read().strip()
+        try:
+            with open(f"/sys/class/power_supply/{name}/status") as f:
+                state = f.read().strip().lower()
+            battery += {"charging": "+", "full": "F", "not charging": "="}.get(state, "")
+        except OSError:
+            pass
+        break
+    except OSError:
+        pass
+
+volume = ""
+sink = run("pactl", "get-default-sink")
+if sink:
+    line = run("pactl", "get-sink-volume", sink)
+    match = re.search(r"(\d+)%", line)
+    muted = "" if "Mute: yes" not in run("pactl", "get-sink-mute", sink) else "M"
+    if match:
+        volume = f"V:{match.group(1)}{muted}"
+
+print(" ".join(x for x in (ts, battery, volume, datetime.now().strftime("%H:%M")) if x))

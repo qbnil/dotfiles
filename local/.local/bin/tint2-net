@@ -1,0 +1,11 @@
+#!/bin/sh
+# tint2-net - network status line for a tint2 executor.
+con=$(nmcli -t -f NAME connection show --active 2>/dev/null | head -1)
+if [ -n "$con" ]; then
+    # Keep unusually long connection names from crowding adjacent controls.
+    short=$(printf '%s' "$con" | cut -c1-16)
+    if [ "$short" != "$con" ]; then short="${short}…"; fi
+    printf ' %s' "$short"
+else
+    printf ' Offline'
+fi

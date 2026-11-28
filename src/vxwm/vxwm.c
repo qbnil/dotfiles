@@ -102,7 +102,7 @@ enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
 #if !EWMH_TAGS
        NetWMWindowTypeDialog, NetClientList, NetLast }; /* EWMH atoms */
 #else //EWMH_TAGS 
-       NetWMWindowTypeDialog, NetClientList, NetDesktopNames, NetDesktopViewport, NetNumberOfDesktops, NetCurrentDesktop, NetDesktopNum, NetWMWindowOpacity, NetLast }; /* EWMH atoms */
+       NetWMWindowTypeDialog, NetClientList, NetDesktopNames, NetDesktopViewport, NetNumberOfDesktops, NetCurrentDesktop, NetDesktopNum, NetWMWindowOpacity, NetVXWMLayout, NetVXWMOccupied, NetLast }; /* EWMH atoms */
 #endif
 enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMLast }; /* default atoms */
 enum { ClkTagBar, ClkLtSymbol, ClkStatusText, ClkWinTitle,
@@ -134,8 +134,6 @@ struct Client {
 	int bw, oldbw;
 	unsigned int tags;
 	int isfixed, isfloating, isurgent, neverfocus, oldstate, isfullscreen;
-	int isstickyfloat; /* individually floated (Alt+E or a rules[] entry):
-	                    * stays floating and keeps its geometry on every tag */
 	int stripsz[2];
 	int fslot; /* floating-canvas slot (1-based), 0 = none */   /* own size in [H] / [V], in 1/1000 of the screen; 0 = default */
 	Client *next;
@@ -390,6 +388,24 @@ static Drw *drw;
 static Monitor *mons, *selmon;
 static Window root, wmcheckwin;
 
+static void
+publishlayout(Monitor *m)
+{
+	Monitor *mon;
+	Client *c;
+	unsigned long occupied = 0;
+	if (!m || !dpy)
+		return;
+	for (mon = mons; mon; mon = mon->next)
+		for (c = mon->clients; c; c = c->next)
+			occupied |= c->tags;
+	XChangeProperty(dpy, root, netatom[NetVXWMOccupied], XA_CARDINAL, 32,
+			PropModeReplace, (unsigned char *)&occupied, 1);
+	XChangeProperty(dpy, root, netatom[NetVXWMLayout], XA_STRING, 8,
+			PropModeReplace, (unsigned char *)m->ltsymbol,
+			strlen(m->ltsymbol));
+}
+
 /* configuration, allows nested code to access above variables */
 #include "config.h"
 #include "modules/vxwm_includes.c"
@@ -409,7 +425,6 @@ applyrules(Client *c)
 
 	/* rule matching */
 	c->isfloating = 0;
-	c->isstickyfloat = 0;
 	c->tags = 0;
 	XGetClassHint(dpy, c->win, &ch);
 	class    = ch.res_class ? ch.res_class : broken;
@@ -422,7 +437,6 @@ applyrules(Client *c)
 		&& (!r->instance || strstr(instance, r->instance)))
 		{
 			c->isfloating = r->isfloating;
-			c->isstickyfloat = r->isfloating;
 			c->tags |= r->tags;
 			for (m = mons; m && m->num != r->monitor; m = m->next);
 			if (m)
@@ -594,6 +608,7 @@ arrangemon(Monitor *m)
 #endif
 	strncpy(m->ltsymbol, lt->symbol, sizeof m->ltsymbol - 1);
   m->ltsymbol[sizeof m->ltsymbol - 1] = '\0';
+	publishlayout(m);
 	if (lt->arrange)
 		lt->arrange(m);
 }
@@ -633,6 +648,16 @@ buttonpress(XEvent *e)
 		focus(NULL);
 	}
 	if (ev->window == selmon->barwin) {
+#if BAR_VERTICAL
+		if (ev->y >= VBAR_TOP_MARGIN + bh &&
+		    ev->y < VBAR_TOP_MARGIN + bh + LENGTH(tags) * (bh + VBAR_TAG_GAP) &&
+		    (ev->y - VBAR_TOP_MARGIN - bh) % (bh + VBAR_TAG_GAP) < bh) {
+			click = ClkTagBar;
+			arg.ui = 1 << ((ev->y - VBAR_TOP_MARGIN - bh) / (bh + VBAR_TAG_GAP));
+		} else {
+			click = ClkLtSymbol;
+		}
+#else
 #if ARCH_ICON
 		/* far-left Arch logo + divider (+ their gaps) form one clickable slot */
 		unsigned int iaw = TEXTW(ARCH_ICON_GLYPH);
@@ -671,6 +696,7 @@ buttonpress(XEvent *e)
 		else
 			click = ClkWinTitle;
 		}
+#endif
 	} else if ((c = wintoclient(ev->window))) {
 		/* With hover focus the clicked window is usually already sel. Running
 		 * focus() again would pan the floating canvas (floatreveal) under the
@@ -835,9 +861,19 @@ configurenotify(XEvent *e)
 					if (c->isfullscreen)
 						resizeclient(c, m->mx, m->my, m->mw, m->mh);
 #if !BAR_PADDING
+				#if BAR_VERTICAL
+				XMoveResizeWindow(dpy, m->barwin, m->mx + VBAR_LEFT_MARGIN, m->my + VBAR_TOP_MARGIN,
+				                  VBAR_WIDTH, m->mh - VBAR_TOP_MARGIN - VBAR_BOTTOM_MARGIN - m->strut_bottom);
+				#else
 				XMoveResizeWindow(dpy, m->barwin, m->wx, m->by, m->ww, bh);
+				#endif
+#else
+#if BAR_VERTICAL
+				XMoveResizeWindow(dpy, m->barwin, m->mx + VBAR_LEFT_MARGIN, m->my + VBAR_TOP_MARGIN,
+				                  VBAR_WIDTH, m->mh - VBAR_TOP_MARGIN - VBAR_BOTTOM_MARGIN - m->strut_bottom);
 #else
         XMoveResizeWindow(dpy, m->barwin, m->wx + lsp, m->by + (m->topbar ? tvp : bvp), m->ww - lsp - rsp, bh);
+#endif
 #endif
 			}
 			focus(NULL);
@@ -1012,6 +1048,24 @@ dirtomon(int dir)
 void
 drawbar(Monitor *m)
 {
+	#if BAR_VERTICAL
+	unsigned int i;
+	if (!m->showbar)
+		return;
+	drw_setscheme(drw, scheme[SchemeNorm]);
+	drw_rect(drw, 0, 0, VBAR_WIDTH, m->mh, 1, 1);
+	drw_text(drw, 0, 0, VBAR_WIDTH, bh, 0, ARCH_ICON_GLYPH, 0);
+	for (i = 0; i < LENGTH(tags); i++) {
+		unsigned int y = VBAR_TOP_MARGIN + bh + i * (bh + VBAR_TAG_GAP);
+		unsigned int text_width = TEXTW(tags[i]);
+		if (y + bh > (unsigned int)m->mh)
+			break;
+		drw_setscheme(drw, m->tagset[m->seltags] & (1 << i) ? scheme[SchemeSel] : scheme[SchemeNorm]);
+		drw_text(drw, (VBAR_WIDTH - text_width) / 2, y, text_width, bh, lrpad / 2, tags[i], 0);
+	}
+	drw_map(drw, m->barwin, 0, 0, VBAR_WIDTH, m->mh);
+	return;
+	#else
 	int x, w, tw = 0;
 	int boxs = drw->fonts->h / 9;
 	int boxw = drw->fonts->h / 6 + 2;
@@ -1024,7 +1078,7 @@ drawbar(Monitor *m)
 		return;
 
 	/* draw status first so it can be overdrawn by tags later */
-	if (m == selmon) { /* status is only drawn on selected monitor */
+	if (0 && m == selmon) { /* status is disabled; tint2 owns the bottom bar */
 		drw_setscheme(drw, scheme[SchemeNorm]);
 		tw = TEXTW(stext) - lrpad + 2; /* 2px right padding */
 #if !BAR_PADDING
@@ -1134,6 +1188,7 @@ drawbar(Monitor *m)
 		}
 	}
 	drw_map(drw, m->barwin, 0, 0, m->ww, bh);
+	#endif
 }
 
 void
@@ -1561,11 +1616,6 @@ manage(Window w, XWindowAttributes *wa)
   if (!c->isfullscreen && !isflameshot) {
     c->x = c->mon->wx + (c->mon->ww - WIDTH(c)) / 2;
     c->y = c->mon->wy + (c->mon->wh - HEIGHT(c)) / 2;
-    /* Keep centered floating windows wholly inside the usable area. */
-    c->x = MAX(c->x, c->mon->wx);
-    c->y = MAX(c->y, c->mon->wy);
-    c->x = MIN(c->x, c->mon->wx + c->mon->ww - WIDTH(c));
-    c->y = MIN(c->y, c->mon->wy + c->mon->wh - HEIGHT(c));
   }
 #endif
 #if NEW_FLOATING_WINDOWS_APPEAR_UNDER_CURSOR
@@ -1854,11 +1904,11 @@ propertynotify(XEvent *e)
 #if EXTERNAL_BARS
   if (ev->atom == XInternAtom(dpy, "_NET_WM_STRUT_PARTIAL", False) ||
       ev->atom == XInternAtom(dpy, "_NET_WM_STRUT", False)) {
-    if (ev->state == PropertyNewValue)
-      externalbars_register(ev->window);
-    else
-      externalbars_unregister(ev->window);
-    return;
+	    if (ev->state == PropertyNewValue)
+	      externalbars_register(ev->window);
+	    else
+	      externalbars_unregister(ev->window);
+	    return;
   }
 #endif
 
@@ -2046,14 +2096,8 @@ restack(Monitor *m)
 				XConfigureWindow(dpy, c->win, CWSibling|CWStackMode, &wc);
 				wc.sibling = c->win;
 			}
-		/* Floating windows stay above tiled ones also while the tag uses a
-		 * tiling layout, so e.g. a floating video player is never covered by
-		 * the window that receives focus. */
-		for (c = m->stack; c; c = c->snext)
-			if (c->isfloating && !c->isfullscreen && ISVISIBLE(c))
-				XRaiseWindow(dpy, c->win);
-		/* In monocle, the focused tiled client must cover a video that was
-		 * floating before fullscreen; don't change the video's floating rule. */
+		/* The selected monocle client must cover a previously fullscreen
+		 * floating video without changing the video's floating rule. */
 		if (m->lt[m->sellt]->arrange == monocle && !m->sel->isfloating)
 			XRaiseWindow(dpy, m->sel->win);
 	}
@@ -2083,9 +2127,6 @@ restack(Monitor *m)
 #if BAR_ALWAYS_ON_TOP
   }
 #endif
-	/* Keep the status bar above floating windows too, but never above fullscreen. */
-	if (!m->sel || (!m->sel->isfullscreen && strcmp(m->sel->name, "flameshot") != 0))
-		XRaiseWindow(dpy, m->barwin);
 	XSync(dpy, False);
 	while (XCheckMaskEvent(dpy, EnterWindowMask, &ev));
 }
@@ -2118,7 +2159,7 @@ scan(void)
                 continue;
             if (wa.map_state == IsViewable || getstate(wins[i]) == IconicState) {
 #if EXTERNAL_BARS
-                if (externalbars_hasstrut(wins[i])) {
+				if (externalbars_hasstrut(wins[i])) {
                     externalbars_register(wins[i]);
                     continue;
                 }
@@ -2289,7 +2330,7 @@ setlayout(const Arg *arg)
         homecanvas(NULL);
         Client *c;
         for (c = selmon->clients; c; c = c->next)
-            if (ISVISIBLE(c) && !c->isfixed && !c->isstickyfloat) c->isfloating = 0;
+            if (ISVISIBLE(c) && !c->isfixed) c->isfloating = 0;
     }
 
     if (new_layout->arrange == NULL) {
@@ -2394,6 +2435,8 @@ setup(void)
 	netatom[NetDesktopNum] = XInternAtom(dpy, "_NET_WM_DESKTOP", False);
 #if OPACITY
 	netatom[NetWMWindowOpacity] = XInternAtom(dpy, "_NET_WM_WINDOW_OPACITY", False);
+	netatom[NetVXWMLayout] = XInternAtom(dpy, "VXWM_LAYOUT", False);
+	netatom[NetVXWMOccupied] = XInternAtom(dpy, "VXWM_OCCUPIED", False);
 #endif
 #endif
 	/* init cursors */
@@ -2521,21 +2564,18 @@ tag(const Arg *arg)
         unsigned int target_tag_mask = arg->ui & TAGMASK;
         int i;
 
-        /* Preserve the window's actual position when it changes desktops.
-         * The old code used the destination canvas and a guessed centered
-         * position, which made floating windows jump toward the upper-left
-         * when the destination desktop was shown. */
-        int destination_tag = getcurrenttag(selmon);
-        for (i = 0; i < LENGTH(tags); i++)
+        for (i = 0; i < LENGTH(tags); i++) {
             if (target_tag_mask & (1 << i)) {
-                destination_tag = i;
+
+                c->saved_cx = selmon->canvas[i].cx + (selmon->ww - WIDTH(c)) / 2;
+                c->saved_cy = selmon->canvas[i].cy + (selmon->wh - HEIGHT(c)) / 2;
+                c->saved_cw = c->w;
+                c->saved_ch = c->h;
+                c->was_on_canvas = 1;
+
                 break;
             }
-        c->saved_cx = c->x + selmon->canvas[destination_tag].cx;
-        c->saved_cy = c->y + selmon->canvas[destination_tag].cy;
-        c->saved_cw = c->w;
-        c->saved_ch = c->h;
-        c->was_on_canvas = 1;
+        }
 #endif
 
         c->tags = arg->ui & TAGMASK;
@@ -2559,22 +2599,15 @@ tag(const Arg *arg)
 			Arg a = { .ui = target };
 			view(&a);
 #if INFINITE_TAGS
-			/* A floating window keeps its geometry when moved between desktops.
-			 * floatslot() intentionally assigns a new default size and position,
-			 * which made mpv jump left and resize on the destination desktop. */
-			if (curlayout(selmon)->arrange == NULL) {
-				c->isfloating = 1;
-				c->fslot = 1;
-				/* A window that was tiled on the tag it came from still
-				 * gets a normal canvas slot; a window that was already
-				 * floating, or is individually floated (Alt+E / rule),
-				 * keeps its size and place. */
-				if (!leftfloat && !c->isstickyfloat)
-					floatslot(selmon, c);
-			} else if (!c->isfixed && !c->isstickyfloat) {
+			/* The window belongs to the layout of the tag it lands on. Tiled there,
+			 * it must not stay floating and end up on top of the tiled windows with
+			 * the next window opened on that tag hidden beneath it; floating there,
+			 * it gets a normal canvas slot instead of the size and place it had
+			 * while it was tiled on the tag it came from. */
+			if (curlayout(selmon)->arrange == NULL)
+				floatslot(selmon, c);
+			else if (!c->isfixed)
 				c->isfloating = 0;
-				c->fslot = 0;
-			}
 #endif
 		}
 		focus(c);
@@ -3200,9 +3233,6 @@ togglefloating(const Arg *arg)
 		return;
 	if (selmon->sel->isfullscreen) /* no support for fullscreen windows */
 		return;
-	/* the plain toggle is layout-like: the window follows the tag layout
-	 * again when it is moved elsewhere */
-	selmon->sel->isstickyfloat = 0;
 	selmon->sel->isfloating = !selmon->sel->isfloating || selmon->sel->isfixed;
 	if (selmon->sel->isfloating)
 		resize(selmon->sel, selmon->sel->x, selmon->sel->y,
@@ -3354,11 +3384,15 @@ updatebars(void)
 	for (m = mons; m; m = m->next) {
 		if (m->barwin)
 			continue;
-#if !BAR_PADDING
+		#if BAR_VERTICAL
+		m->barwin = XCreateWindow(dpy, root, m->mx + VBAR_LEFT_MARGIN, m->my + VBAR_TOP_MARGIN,
+		                          VBAR_WIDTH, m->mh - VBAR_TOP_MARGIN - VBAR_BOTTOM_MARGIN - m->strut_bottom,
+		                          0, DefaultDepth(dpy, screen),
+		#elif !BAR_PADDING
 		m->barwin = XCreateWindow(dpy, root, m->wx, m->by, m->ww, bh, 0, DefaultDepth(dpy, screen),
-#else
+		#else
     m->barwin = XCreateWindow(dpy, root, m->wx + lsp, m->by + (m->topbar ? tvp : bvp), m->ww - lsp - rsp, bh, 0, DefaultDepth(dpy, screen),
-#endif
+		#endif
 				CopyFromParent, DefaultVisual(dpy, screen),
 				CWOverrideRedirect|CWBackPixmap|CWEventMask, &wa);
 		XDefineCursor(dpy, m->barwin, cursor[CurNormal]->cursor);
@@ -3370,6 +3404,22 @@ updatebars(void)
 void
 updatebarpos(Monitor *m)
 {
+	#if BAR_VERTICAL
+		m->wx = m->mx + VBAR_LEFT_MARGIN + VBAR_WIDTH + 6;
+		m->wy = m->my;
+		m->ww = m->mw - VBAR_LEFT_MARGIN - VBAR_WIDTH - 6;
+		m->wh = m->mh;
+		m->by = m->my;
+	#if EXTERNAL_BARS
+		m->wx += m->strut_left;
+		m->ww -= m->strut_left + m->strut_right;
+		m->wy += m->strut_top;
+		m->wh -= m->strut_top + m->strut_bottom;
+		if (m->ww < 1) m->ww = 1;
+		if (m->wh < 1) m->wh = 1;
+	#endif
+		return;
+	#endif
 	m->wy = m->my;
 	m->wh = m->mh;
 	if (m->showbar) {

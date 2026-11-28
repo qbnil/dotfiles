@@ -65,3 +65,7 @@ config/.config/opencode/*.bak*
 
 # Build output
 src/vxwm/vxwm
+# Local tint2 checkout is kept separate; the pinned patch is under bootstrap/.
+src/tint2/
+src/dmenu/dmenu
+src/dmenu/stest

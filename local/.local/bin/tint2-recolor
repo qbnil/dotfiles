@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""tint2-recolor - regenerate ~/.config/tint2/tint2rc* from the current pywal
+wallpaper palette and restart tint2.
+
+Colours come from ~/.cache/wal/colors.json, matching the rest of the desktop.
+
+One tint2 instance is launched per monitor (so the taskbar shows ALL running
+apps on EVERY monitor, not just the ones on that monitor). The primary monitor
+also carries the system tray; the others don't (the tray is global).
+
+It only rewrites + restarts when the palette actually changed, so it is safe
+to call on every wallpaper change.
+"""
+import json, os, subprocess, sys
+
+H = os.path.expanduser("~")
+WAL = H + "/.cache/wal/colors.json"
+TPL = H + "/.config/tint2/tint2rc.tpl"
+CONF = H + "/.config/tint2"
+OUT = CONF + "/tint2rc"
+ZL_TPL = CONF + "/tint2rc.zlstatus-bottom"
+ZL_OUT = CONF + "/tint2rc.zlstatus"
+
+FALLBACK_BG, FALLBACK_FG = "#1a1b26", "#c0caf5"
+FALLBACK_COLORS = [
+    "#1a1b26", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7",
+    "#7dcfff", "#a9b1d6", "#414868", "#f7768e", "#9ece6a", "#e0af68",
+    "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5",
+]
+
+PANEL_ITEMS_ALL = "panel_items = LFEEEEEEEEEEEEEEES"  # with systray (primary)
+PANEL_ITEMS_NOSYSTRAY = "panel_items = LFEEEEEEEEEEEEEEE"  # without systray
+
+
+def load():
+    try:
+        with open(WAL) as f:
+            d = json.load(f)
+        return (d["special"]["background"], d["special"]["foreground"],
+                [d["colors"]["color%d" % i] for i in range(16)])
+    except Exception:
+        return FALLBACK_BG, FALLBACK_FG, FALLBACK_COLORS
+
+
+def hex2rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def mix(a, b, t):
+    return "#%02x%02x%02x" % tuple(
+        int(x + (y - x) * t) for x, y in zip(hex2rgb(a), hex2rgb(b)))
+
+
+def monitor_count():
+    try:
+        out = subprocess.run(["xrandr", "--listmonitors"],
+                             capture_output=True, text=True).stdout
+        first = out.splitlines()[0] if out else ""
+        n = int(first.split(":")[-1].strip())
+        return max(n, 1)
+    except Exception:
+        return 2
+
+
+def primary_monitor_index():
+    """Return tint2's 1-based monitor index for the XRandR primary output.
+
+    tint2 numbers monitors left-to-right, while xrandr's list may put the
+    primary output first. Map the primary output's X position to tint2's order.
+    """
+    try:
+        out = subprocess.run(["xrandr", "--listmonitors"],
+                             capture_output=True, text=True, check=True).stdout
+        monitors = []
+        for line in out.splitlines()[1:]:
+            if ":" not in line:
+                continue
+            body = line.split(":", 1)[1].strip()
+            import re
+            pos = re.search(r"([+-]\d+)\+([+-]?\d+)\s", body)
+            if pos:
+                monitors.append((int(pos.group(1)), "*" in body))
+        monitors.sort(key=lambda item: item[0])
+        for index, (_, primary) in enumerate(monitors, 1):
+            if primary:
+                return index
+    except Exception:
+        pass
+    return 1
+
+
+def render(base, mon, primary_mon):
+    """base: template with colors substituted and $MON still present."""
+    out = base.replace("$MON", str(mon))
+    if mon != primary_mon:
+        out = out.replace(PANEL_ITEMS_ALL, PANEL_ITEMS_NOSYSTRAY)
+    return out
+
+
+TINT2 = os.path.expanduser("~/.local/bin/tint2")
+if not os.path.isfile(TINT2):
+    TINT2 = "tint2"
+
+
+def launch(confs):
+    for path in confs:
+        subprocess.Popen([TINT2, "-c", path], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def restart(confs):
+    subprocess.run(["pkill", "-x", "tint2"])
+    launch(confs)
+
+
+def tint2_running():
+    return subprocess.run(["pgrep", "-x", "tint2"],
+                          stdout=subprocess.DEVNULL).returncode == 0
+
+
+def main():
+    bg, fg, c = load()
+    subs = {
+        "$bg": bg,
+        "$fg": fg,
+        "$ac": c[4],
+        "$red": c[1],
+        "$s1": mix(bg, fg, 0.06),
+        "$s2": mix(bg, fg, 0.13),
+        "$s3": mix(bg, fg, 0.24),
+    }
+
+    try:
+        tpl = open(TPL).read()
+    except FileNotFoundError:
+        sys.stderr.write("tint2-recolor: missing template %s\n" % TPL)
+        return 1
+
+    base = tpl
+    for k, v in subs.items():
+        base = base.replace(k, v)
+
+    n = monitor_count()
+    primary_mon = primary_monitor_index()
+    os.makedirs(CONF, exist_ok=True)
+
+    paths = []
+    changed = False
+    for mon in range(1, n + 1):
+        path = OUT if mon == 1 else "%s.%d" % (OUT, mon)
+        paths.append(path)
+        rendered = render(base, mon, primary_mon)
+        try:
+            if open(path).read() == rendered:
+                continue
+        except FileNotFoundError:
+            pass
+        with open(path, "w") as f:
+            f.write(rendered)
+        changed = True
+
+    # Generate one event-driven strip beside the main panel on each monitor.
+    try:
+        zl_tpl = open(ZL_TPL).read()
+    except FileNotFoundError:
+        sys.stderr.write("tint2-recolor: missing template %s\n" % ZL_TPL)
+        return 1
+    zl_rendered = zl_tpl
+    for k, v in subs.items():
+        zl_rendered = zl_rendered.replace(k, v)
+    for mon in range(1, n + 1):
+        path = ZL_OUT if mon == 1 else "%s.%d" % (ZL_OUT, mon)
+        rendered = zl_rendered.replace("$MON", str(mon))
+        paths.append(path)
+        try:
+            if open(path).read() == rendered:
+                continue
+        except FileNotFoundError:
+            pass
+        with open(path, "w") as f:
+            f.write(rendered)
+        changed = True
+
+    if changed:
+        restart(paths)
+    elif not tint2_running():
+        # config unchanged, but tint2 is not running (e.g. after a WM restart)
+        launch(paths)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

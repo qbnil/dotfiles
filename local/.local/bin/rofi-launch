@@ -1,0 +1,10 @@
+#!/bin/sh
+# Use pywal's generated theme at launch time so wallpaper changes take effect.
+theme="${XDG_CACHE_HOME:-$HOME/.cache}/wal/colors-rofi-dark.rasi"
+style="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/vxwm-style"
+lines=10
+if [ -f "$style" ] && [ "$(cat "$style")" = compact ]; then lines=5; fi
+if [ -f "$theme" ]; then
+    exec rofi -show drun -show-icons -theme "$theme" -theme-str "* { font: \"JetBrainsMono Nerd Font 15\"; } listview { lines: $lines; }"
+fi
+exec rofi -show drun -show-icons -theme-str "* { font: \"JetBrainsMono Nerd Font 15\"; } listview { lines: $lines; }"

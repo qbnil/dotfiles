@@ -5,7 +5,7 @@
 /* appearance */
 static const unsigned int borderpx  = 2;        /* border pixel of windows */
 static const unsigned int snap      = 0;       /* snap pixel */
-static const int showbar            = 1;        /* 0 means no bar */
+static const int showbar            = 0;        /* tags and status live in tint2 */
 static const int topbar             = 1;        /* 0 means bottom bar */
 static const char *fonts[] = {
       "JetBrainsMono Nerd Font:size=12",
@@ -123,10 +123,10 @@ static const int right_sidepad = 3;        /* right horizontal padding of bar */
 #endif
 
 /* tagging */
-static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+static const char *tags[] = { "1", "2", "3", "4", "5" };
 
 #if OCCUPIED_TAGS_DECORATION
-static const char *occupiedtags[] = { "1+", "2+", "3+", "4+", "5+", "6+", "7+", "8+", "9+" };
+static const char *occupiedtags[] = { "1+", "2+", "3+", "4+", "5+" };
 #endif
 
 #if INFINITE_TAGS
@@ -218,7 +218,8 @@ static const Layout layouts[] = {
 
 /* commands */
 static char dmenumon[2] = "0"; /* component of dmenucmd, manipulated in spawn() */
-static const char *dmenucmd[] = { "dmenu_run", "-i", NULL };
+static const char *dmenucmd[] = { "rofi-launch", NULL };
+static const char *rofiappletscmd[] = { "rofi-applets", NULL };
 
 static const char *termcmd[]  = { "st", NULL };
 static const char *filemanagercmd[] = { "thunar", NULL };
@@ -239,6 +240,7 @@ static const Key keys[] = {
 	/* modifier                     key        function        argument */
 	{ MODKEY|ShiftMask,             XK_e,      spawn,      {.v = filemanagercmd } },
 	{ MODKEY,                       XK_d,      spawn,      {.v = dmenucmd } },
+	{ MODKEY|ShiftMask,             XK_d,      spawn,      {.v = rofiappletscmd } },
   { MODKEY,     		              XK_Return, spawn,      {.v = termcmd } },
 	{ MODKEY|ShiftMask,             XK_w,      spawn,      {.v = wallpapermenu} },
 	{ MODKEY,                       XK_w,      spawn,      {.v = dmenuwin} },
@@ -300,10 +302,6 @@ static const Key keys[] = {
 	TAGKEYS(                        XK_3,                      2)
 	TAGKEYS(                        XK_4,                      3)
 	TAGKEYS(                        XK_5,                      4)
-	TAGKEYS(                        XK_6,                      5)
-	TAGKEYS(                        XK_7,                      6)
-	TAGKEYS(                        XK_8,                      7)
-	TAGKEYS(                        XK_9,                      8)
 	{ MODKEY|ShiftMask,             XK_q,      quit,           {0} },
 #if XRDB
   { MODKEY,                       XK_F5,     xrdb,           {.v = NULL } },

@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Wallpaper-colored rofi applets for vxwm."""
+import os
+import pathlib
+import shutil
+import signal
+import subprocess
+import sys
+import urllib.parse
+
+HOME = pathlib.Path.home()
+THEME = HOME / '.cache/wal/colors-rofi-dark.rasi'
+STYLE = HOME / '.config/rofi/vxwm-style'
+BASE = ['rofi', '-i']
+if THEME.is_file():
+    BASE += ['-theme', str(THEME)]
+BASE += ['-theme-str', '* { font: "JetBrainsMono Nerd Font 15"; }']
+
+def menu(prompt, options, custom=False):
+    result = subprocess.run(BASE + ['-dmenu', '-p', prompt] + ([] if custom else ['-no-custom']),
+                            input='\n'.join(options), text=True, capture_output=True)
+    return result.stdout.rstrip('\n') if result.returncode == 0 else ''
+
+def notify(text):
+    subprocess.run(['notify-send', 'Rofi applets', text], check=False)
+
+def run(*args):
+    try:
+        subprocess.Popen(args, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        notify('Not installed: ' + args[0])
+
+def capture(*args):
+    try:
+        return subprocess.run(args, text=True, capture_output=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+
+def clipboard():
+    path = HOME / '.cache/cliphist'
+    if not path.is_file():
+        notify('Clipboard history is empty'); return
+    entries = path.read_text(errors='replace').splitlines()[::-1]
+    choices = [f'{i+1:04d}  {text[:100]}' for i, text in enumerate(entries)]
+    choice = menu('Clipboard', choices)
+    if choice:
+        text = entries[int(choice.split()[0])-1].replace('<NEWLINE>', '\n')
+        subprocess.run(['xclip', '-selection', 'clipboard'], input=text, text=True, check=False)
+
+def power():
+    choice = menu('Power', ['  Lock', '󰒲  Suspend', '󰑐  Restart', '  Shutdown', '󰍃  Log out'])
+    if not choice: return
+    if choice.endswith('Lock'): run('slock')
+    elif menu('Confirm ' + choice, ['Cancel', 'Confirm']) == 'Confirm':
+        if choice.endswith('Log out'): run('rvx')
+        elif choice.endswith('Suspend'): run('systemctl', 'suspend')
+        elif choice.endswith('Restart'): run('systemctl', 'reboot')
+        elif choice.endswith('Shutdown'): run('systemctl', 'poweroff')
+
+def processes():
+    rows = capture('ps', '-u', str(os.getuid()), '-o', 'pid=,pcpu=,pmem=,comm=', '--sort=-pcpu').splitlines()
+    choice = menu('Processes: PID CPU% MEM% NAME', rows)
+    if not choice: return
+    try: pid = int(choice.split()[0])
+    except (ValueError, IndexError): return
+    if pid <= 1 or pid == os.getpid(): return
+    if menu('Send TERM to ' + choice.strip() + '?', ['Cancel', 'Terminate']) == 'Terminate':
+        try: os.kill(pid, signal.SIGTERM)
+        except OSError as e: notify(str(e))
+
+def search(engine):
+    q = menu('Google Scholar' if engine == 'sc' else 'Web search', [], True)
+    if q:
+        base = 'https://scholar.google.com/scholar?q=' if engine == 'sc' else 'https://www.google.com/search?q='
+        run('xdg-open', base + urllib.parse.quote_plus(q))
+
+def bluetooth():
+    if not shutil.which('bluetoothctl'):
+        notify('Bluetooth applet needs bluez-utils (bluetoothctl).'); return
+    options = ['󰂯  Power on', '󰂲  Power off', '󰂰  Scan on', '󰂱  Scan off']
+    devices = capture('bluetoothctl', 'devices').splitlines()
+    choice = menu('Bluetooth', options + devices)
+    actions = {'Power on': ('power', 'on'), 'Power off': ('power', 'off'), 'Scan on': ('scan', 'on'), 'Scan off': ('scan', 'off')}
+    for suffix, action in actions.items():
+        if choice.endswith(suffix): run('bluetoothctl', *action); return
+    if choice.startswith('Device '):
+        parts = choice.split(maxsplit=2)
+        if len(parts) < 2: return
+        action = menu(parts[1], ['Connect', 'Disconnect', 'Pair', 'Trust'])
+        if action: run('bluetoothctl', action.lower(), parts[1])
+
+def terminals():
+    names = ['alacritty', 'kitty', 'st', 'ghostty']
+    choice = menu('Terminal', [n + ('' if shutil.which(n) else ' (not installed)') for n in names])
+    if choice:
+        name = choice.split()[0]
+        if shutil.which(name): run(name)
+        else: notify(name + ' is not installed')
+
+def styles():
+    choice = menu('Launcher style', ['List', 'Compact'])
+    if choice:
+        STYLE.parent.mkdir(parents=True, exist_ok=True)
+        STYLE.write_text(choice.lower() + '\n')
+        notify('Launcher style: ' + choice)
+
+def password():
+    root = pathlib.Path(os.environ.get('PASSWORD_STORE_DIR', HOME / '.password-store'))
+    if not root.is_dir(): notify('Password store not found'); return
+    entries = sorted(str(p.relative_to(root))[:-4] for p in root.rglob('*.gpg'))
+    choice = menu('Passwords (copies for 45 seconds)', entries)
+    if choice: run('pass', 'show', '-c', choice)
+
+def main():
+    modes = ['󰸉  Wallpaper', '󰖩  Network', '󰂯  Bluetooth', '󰅍  Clipboard', '󰹑  Screenshot', '󰄡  Android MTP', '  Power', '󰌌  Keyboard layout', '󰆍  Terminal', '󰏘  Launcher style', '󰖯  Window switcher', '󰌾  Passwords', '󰍉  Web search', '󰑴  Academic search', '󰓅  Processes']
+    choice = menu('Applets', modes)
+    if not choice: return
+    if choice.endswith('Wallpaper'): run('wallpapermenu')
+    elif choice.endswith('Network'): run('vxpanel', '--page', 'network')
+    elif choice.endswith('Bluetooth'): bluetooth()
+    elif choice.endswith('Clipboard'): clipboard()
+    elif choice.endswith('Screenshot'): run('flameshot', 'gui')
+    elif choice.endswith('Android MTP'): run('thunar', 'computer:///')
+    elif choice.endswith('Power'): power()
+    elif choice.endswith('Keyboard layout'):
+        layout = menu('Keyboard', ['us', 'ru'])
+        if layout: run('setxkbmap', '-layout', layout)
+    elif choice.endswith('Terminal'): terminals()
+    elif choice.endswith('Launcher style'): styles()
+    elif choice.endswith('Window switcher'): run(*(BASE + ['-show', 'window']))
+    elif choice.endswith('Passwords'): password()
+    elif choice.endswith('Academic search'): search('sc')
+    elif choice.endswith('Web search'): search('gg')
+    elif choice.endswith('Processes'): processes()
+
+if __name__ == '__main__': main()

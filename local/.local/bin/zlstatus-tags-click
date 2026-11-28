@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+x=${EXECP_X:-0}
+# Hit areas follow the displayed tag positions, not equal fractions of the
+# executor (which also contains the wider Arch icon and the layout symbol).
+if [ "$x" -lt 40 ]; then exit 0
+elif [ "$x" -lt 87 ]; then tag=1
+elif [ "$x" -lt 132 ]; then tag=2
+elif [ "$x" -lt 172 ]; then tag=3
+elif [ "$x" -lt 212 ]; then tag=4
+elif [ "$x" -lt 252 ]; then tag=5
+else exit 0
+fi
+# vxwm normally toggles back to the previous tag when selecting the current
+# one. A mouse click on the selected tag should instead leave it selected.
+current=$(xprop -root _NET_CURRENT_DESKTOP 2>/dev/null | sed -n 's/.*= *\([0-9][0-9]*\).*/\1/p')
+[ -n "$current" ] && [ "$((current + 1))" -eq "$tag" ] && exit 0
+xdotool key "super+$tag"

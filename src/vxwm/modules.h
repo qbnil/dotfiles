@@ -61,6 +61,12 @@ Even though this sounds complex, it is actually pretty lightweight, and is very 
 /* Internal */
 #define ALT_CENTER_OF_BAR_COLOR 1 // changes center of bar color to a dark color.
 #define BAR_HEIGHT 1 // Support for changing bar height.
+#define BAR_VERTICAL 0 // Tags are rendered by the bottom tint2 panel.
+#define VBAR_WIDTH 42
+#define VBAR_LEFT_MARGIN 4
+#define VBAR_TOP_MARGIN 8
+#define VBAR_BOTTOM_MARGIN 8
+#define VBAR_TAG_GAP 5
 #define BAR_PADDING 1 // Support for changing the bar padding.
 #define OCCUPIED_TAGS_DECORATION 0 // This provides the ability to use an alternative text for tags which contain at least one window aka occupied tags.
 #define ARCH_ICON 1 // Arch logo (Nerd Font) in the far-left bar slot, before the tags; left-click runs archiconcmd (config.h).

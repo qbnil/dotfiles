@@ -4,9 +4,9 @@ export XDG_SESSION_TYPE=x11
 . "${XDG_CONFIG_HOME:-$HOME/.config}/shell/xdg-env.sh"
 
 # Input setup - fast, but backgrounded anyway so it can't add up
-xinput --set-prop "Elan Touchpad" "libinput Natural Scrolling Enabled" 1 &
-xinput --set-prop 'pointer:''compx L7 Air' 'libinput Accel Profile Enabled' 0, 1 &
-xinput --set-prop 'pointer:''compx L7 Air' 'libinput Accel Speed' 0 &
+xinput --set-prop "Elan Touchpad" "libinput Natural Scrolling Enabled" 1 >/dev/null 2>&1 &
+xinput --set-prop 'pointer:''compx L7 Air' 'libinput Accel Profile Enabled' 0, 1 >/dev/null 2>&1 &
+xinput --set-prop 'pointer:''compx L7 Air' 'libinput Accel Speed' 0 >/dev/null 2>&1 &
 
 # xrandr --output HDMI-0 --primary --mode 1920x1080 --pos 0x0 \
 #       --output DP-0 --mode 1920x1080 --pos -1920x0
@@ -20,14 +20,13 @@ xinput --set-prop 'pointer:''compx L7 Air' 'libinput Accel Speed' 0 &
 # helper xinitrc, rvx and pywal16 all use, so the order never drifts.
 "$HOME/.local/bin/xrdb-reload"
 
-# Let the user service manager supervise zlstatus and restart it if it exits.
-# The unit runs the installed ~/.local/bin build, never the stale development
-# binary in ~/.config/zlstatus/zig-out. If the user bus is unavailable (a bare
-# startx without a login manager), fall back to running the same binary here.
-systemctl --user daemon-reload 2>/dev/null || true
-if ! systemctl --user restart zlstatus.service 2>/dev/null; then
-    "$HOME/.local/bin/zlstatus" &
+# Restore the primary monitor's high refresh rate if it is connected.
+if xrandr --query | grep -q '^HDMI-0 connected'; then
+    xrandr --output HDMI-0 --mode 1920x1080 --rate 240 2>/dev/null || true
 fi
+
+# Generate the wallpaper-colored tint2 config and start one panel per monitor.
+"$HOME/.local/bin/tint2-recolor" &
 
 # Wallpaper: reuse the cached path from the last time wal set one
 # (~/.cache/wal/wal is a plain-text file containing that path) and blit it
@@ -36,12 +35,15 @@ fi
 # throttled on battery. Needs `xwallpaper` installed (pacman/apt package of
 # the same name). --zoom scales to fill; swap for --stretch or --maximize
 # if you prefer a different fit, or add `--output <name>` per monitor.
-if [ -s "$HOME/.cache/wal/wal" ]; then
-    xwallpaper --zoom "$(cat "$HOME/.cache/wal/wal")"
-fi
+set_wallpaper_and_compositor() {
+    if [ -s "$HOME/.cache/wal/wal" ] && command -v xwallpaper >/dev/null 2>&1; then
+        xwallpaper --zoom "$(cat "$HOME/.cache/wal/wal")" >/dev/null 2>&1
+    fi
 
-# The compositor needs to see _XROOTPMAP_ID set before it starts compositing.
-# Run after wallpaper is set to ensure it picks up the pixmap immediately.
+    # Start after wallpaper so the compositor sees _XROOTPMAP_ID immediately.
+    xcompmgr -Cc -t-1 -l-3 -r0 -o.5 >/dev/null 2>&1 &
+}
+set_wallpaper_and_compositor &
 
 #IMG=$(cat ~/.cache/wal/wal)
 #hsetroot -cover "$IMG"
@@ -57,9 +59,6 @@ flameshot &
 # choices - like the cursor theme - survive a reboot. It is a no-op until vxpanel
 # has written the file, and the pgrep above stops a second xsettingsd.
 [ -x "$HOME/.config/vxpanel/startup.sh" ] && "$HOME/.config/vxpanel/startup.sh" &
-
-# Start compositor after wallpaper is set so it sees _XROOTPMAP_ID.
-xcompmgr -Cc -t-1 -l-3 -r0 -o.5 &
 
 # Telegram (and some other Qt apps) produce clipboard images only on demand.
 # Pre-fetch them so a browser paste does not time out and arrive empty.
@@ -78,4 +77,5 @@ if [ -e /dev/virtio-ports/com.redhat.spice.0 ] && command -v spice-vdagent >/dev
     spice-vdagent &
 fi
 
+# xinit ends the X session when the window manager exits, returning to the TTY.
 exec vxwm

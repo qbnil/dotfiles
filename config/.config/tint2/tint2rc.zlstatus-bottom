@@ -1,0 +1,42 @@
+#-------------------------------------
+# tint2 zlstatus bottom bar only: Arch icon + tags
+#-------------------------------------
+panel_items = E
+round_corner = 0
+border_width = 0
+background_color = $bg 100
+border_color = $s3 100
+
+# Panel position and size - the short strip sits directly beside main tint2.
+panel_position = bottom left horizontal
+panel_size = 316 36
+panel_margin = 8 3
+panel_monitor = $MON
+panel_padding = 6 0 6
+
+# Fonts
+font = JetBrainsMono Nerd Font 11
+
+# Panel background
+wm_menu = 0
+panel_dock = 0
+panel_layer = top
+
+# Taskbar
+taskbar_mode = multi_desktop
+taskbar_padding = 0 0 0
+taskbar_background_id = 0
+taskbar_active_background_id = 0
+
+# One continuous event-driven zlstatus-style stream: Arch icon + tags.
+execp = new
+execp_command = zlstatus-tags
+execp_interval = 0
+execp_continuous = 1
+execp_markup = 1
+execp_font = JetBrainsMono Nerd Font 13
+execp_font_color = $fg 100
+execp_background_id = 0
+execp_centered = 1
+execp_padding = 5 0
+execp_lclick_command = zlstatus-tags-click

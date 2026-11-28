@@ -1,0 +1,200 @@
+diff --git a/src/launcher/launcher.c b/src/launcher/launcher.c
+index 9c79d1e..001107d 100644
+--- a/src/launcher/launcher.c
++++ b/src/launcher/launcher.c
+@@ -40,7 +40,6 @@
+ #include "launcher.h"
+ #include "apps-common.h"
+ #include "icon-theme-common.h"
+-
+ int launcher_enabled;
+ int launcher_max_icon_size;
+ int launcher_tooltip_enabled;
+diff --git a/src/main.c b/src/main.c
+index 1d4ceb4..ed77a48 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -113,8 +113,10 @@ void handle_event_property_notify(XEvent *e)
+                  at == server.atom._NET_CURRENT_DESKTOP) {
+             if (debug)
+                 fprintf(stderr, "tint2: %s %d: win = root, atom = ?? desktops changed\n", __func__, __LINE__);
+-            if (!taskbar_enabled)
++            if (!taskbar_enabled) {
++                schedule_panel_redraw();
+                 return;
++            }
+             int old_num_desktops = server.num_desktops;
+             int old_desktop = server.desktop;
+             server_get_number_of_desktops();
+diff --git a/src/mouse_actions.c b/src/mouse_actions.c
+index 2f791fd..06bf5f4 100644
+--- a/src/mouse_actions.c
++++ b/src/mouse_actions.c
+@@ -19,6 +19,7 @@
+ #include <string.h>
+ 
+ #include "drag_and_drop.h"
++#include "launcher.h"
+ #include "panel.h"
+ #include "server.h"
+ #include "task.h"
+@@ -36,13 +37,8 @@ gboolean tint2_handles_click(Panel *panel, XButtonEvent *e)
+             return FALSE;
+     }
+     LauncherIcon *icon = click_launcher_icon(panel, e->x, e->y);
+-    if (icon) {
+-        if (e->button == 1) {
+-            return TRUE;
+-        } else {
+-            return FALSE;
+-        }
+-    }
++    if (icon)
++        return e->button == 1;
+     // no launcher/task clicked --> check if taskbar clicked
+     Taskbar *taskbar = click_taskbar(panel, e->x, e->y);
+     if (taskbar && e->button == 1 && taskbar_mode == MULTI_DESKTOP)
+@@ -249,6 +245,13 @@ void handle_mouse_release_event(XEvent *e)
+         return;
+     }
+ 
++    Task *clicked_task = click_task(panel, e->xbutton.x, e->xbutton.y);
++    if (e->xbutton.button == 3 && clicked_task) {
++        task_context_menu(clicked_task);
++        task_drag = 0;
++        return;
++    }
++
+     // drag and drop task
+     if (task_dragged) {
+         task_drag = 0;
+@@ -264,7 +267,7 @@ void handle_mouse_release_event(XEvent *e)
+             diff_desktop = TRUE;
+             change_desktop(taskbar->desktop);
+         }
+-        Task *task = click_task(panel, e->xbutton.x, e->xbutton.y);
++        Task *task = clicked_task;
+         if (task) {
+             if (diff_desktop) {
+                 if (action == TOGGLE_ICONIFY) {
+@@ -278,7 +281,7 @@ void handle_mouse_release_event(XEvent *e)
+             }
+         }
+     } else {
+-        task_handle_mouse_event(click_task(panel, e->xbutton.x, e->xbutton.y), action);
++        task_handle_mouse_event(clicked_task, action);
+     }
+ 
+     // to keep window below
+diff --git a/src/taskbar/task.c b/src/taskbar/task.c
+index 065522b..8e42214 100644
+--- a/src/taskbar/task.c
++++ b/src/taskbar/task.c
+@@ -23,6 +23,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
++#include <sys/wait.h>
+ #include <X11/Xlib.h>
+ #include <X11/Xutil.h>
+ #include <X11/Xatom.h>
+@@ -888,6 +889,45 @@ void task_handle_mouse_event(Task *task, MouseAction action)
+     }
+ }
+ 
++void task_context_menu(Task *task)
++{
++    if (!task)
++        return;
++
++    int input[2], output[2];
++    if (pipe(input) != 0 || pipe(output) != 0)
++        return;
++
++    pid_t pid = fork();
++    if (pid < 0)
++        return;
++    if (pid == 0) {
++        dup2(input[0], STDIN_FILENO);
++        dup2(output[1], STDOUT_FILENO);
++        close(input[0]);
++        close(input[1]);
++        close(output[0]);
++        close(output[1]);
++        execlp("dmenu", "dmenu", "-i", "-p", "Task:", (char *)NULL);
++        _exit(127);
++    }
++
++    close(input[0]);
++    close(output[1]);
++    const char *items = "End task\nCancel\n";
++    (void)write(input[1], items, strlen(items));
++    close(input[1]);
++
++    char choice[64] = {0};
++    ssize_t n = read(output[0], choice, sizeof(choice) - 1);
++    close(output[0]);
++    int status;
++    waitpid(pid, &status, 0);
++
++    if (n > 0 && !strncmp(choice, "End task", 8))
++        close_window(task->win);
++}
++
+ void task_update_desktop(Task *task)
+ {
+     Window win = task->win;
+diff --git a/src/taskbar/task.h b/src/taskbar/task.h
+index fe7b777..baa4146 100644
+--- a/src/taskbar/task.h
++++ b/src/taskbar/task.h
+@@ -100,6 +100,7 @@ gboolean task_update_title(Task *task);
+ void reset_active_task();
+ void set_task_state(Task *task, TaskState state);
+ void task_handle_mouse_event(Task *task, MouseAction action);
++void task_context_menu(Task *task);
+ void task_refresh_thumbnail(Task *task);
+ 
+ // Given a pointer to the task that is currently under the mouse (current_task),
+diff --git a/src/util/window.c b/src/util/window.c
+index e908f1a..e734c37 100644
+--- a/src/util/window.c
++++ b/src/util/window.c
+@@ -53,7 +53,36 @@ void change_window_desktop(Window win, int desktop)
+ 
+ void close_window(Window win)
+ {
+-    send_event32(win, server.atom._NET_CLOSE_WINDOW, 0, 2, 0);
++    Atom protocols_atom = XInternAtom(server.display, "WM_PROTOCOLS", False);
++    Atom delete_atom = XInternAtom(server.display, "WM_DELETE_WINDOW", False);
++    Atom *protocols = NULL;
++    int count = 0;
++    gboolean supports_delete = FALSE;
++
++    if (XGetWMProtocols(server.display, win, &protocols, &count)) {
++        for (int i = 0; i < count; i++) {
++            if (protocols[i] == delete_atom) {
++                supports_delete = TRUE;
++                break;
++            }
++        }
++        if (protocols)
++            XFree(protocols);
++    }
++
++    if (supports_delete) {
++        XEvent event = {0};
++        event.xclient.type = ClientMessage;
++        event.xclient.window = win;
++        event.xclient.message_type = protocols_atom;
++        event.xclient.format = 32;
++        event.xclient.data.l[0] = delete_atom;
++        event.xclient.data.l[1] = CurrentTime;
++        XSendEvent(server.display, win, False, NoEventMask, &event);
++    } else {
++        XKillClient(server.display, win);
++    }
++    XFlush(server.display);
+ }
+ 
+ void toggle_window_shade(Window win)
