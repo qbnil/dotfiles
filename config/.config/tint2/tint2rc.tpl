@@ -174,6 +174,8 @@ launcher_item_app = htop.desktop
 launcher_item_app = /usr/share/applications/xcolor.desktop
 launcher_item_app = ai.storyteller.gridcraft.desktop
 launcher_item_app = ai.storyteller.wordcraft.desktop
+launcher_item_app = ai.storyteller.filmcraft.desktop
+launcher_item_app = ai.storyteller.photocraft.desktop
 
 #-------------------------------------
 # Separators
