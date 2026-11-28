@@ -840,7 +840,12 @@ clientwin_repaint(ClientWin *cw, const XRectangle *pbound)
 		if (cw->zombie)
 			mask = mw->shadowPicture;
 
-		if (!ps->o.pseudoTrans) {
+		if (cw->tile_width > 0 && cw->paneltype == WINTYPE_WINDOW && cw->factor > 0) {
+			/* Fill the equal tile, stretching independently along each axis. */
+			XRenderComposite(ps->dpy, PictOpSrc, source, mask, cw->destination,
+					0, 0, 0, 0, 0, 0, cw->mini.width, cw->mini.height);
+		}
+		else if (!ps->o.pseudoTrans) {
 			XRenderComposite(ps->dpy, PictOpSrc, source, mask,
 					cw->destination, s_x, s_y, 0, 0, s_x, s_y, s_w, s_h);
 		}
@@ -1065,8 +1070,12 @@ void clientwin_round_corners(ClientWin *cw) {
 void clientwin_prepmove(ClientWin *cw)
 {
 	float multiplier = clientwin_get_multiplier(cw);
+	if (cw->paneltype == WINTYPE_WINDOW && cw->preview_scale > 0)
+		multiplier *= cw->preview_scale;
 	int width = MAX(cw->src.width, cw->src.width * multiplier);
 	int height = MAX(cw->src.height, cw->src.height * multiplier);
+	width = MAX(width, cw->tile_width);
+	height = MAX(height, cw->tile_height);
 
 	if (width <= 0 || height <= 0)
 		return;
@@ -1102,8 +1111,12 @@ clientwin_move(ClientWin *cw, float f, int x, int y, float timeslice)
 	cw->mini.y = cw->src.y + (cw->y - cw->src.y + y) * timeslice;
 
 	cw->factor = f;
-	cw->mini.width = cw->src.width * f;
-	cw->mini.height = cw->src.height * f;
+	cw->mini.width = cw->tile_width > 0
+		? MAX(1, cw->src.width + (cw->tile_width - cw->src.width) * timeslice)
+		: MAX(1, cw->src.width * f);
+	cw->mini.height = cw->tile_height > 0
+		? MAX(1, cw->src.height + (cw->tile_height - cw->src.height) * timeslice)
+		: MAX(1, cw->src.height * f);
 
 	int leftborder = ps->o.leftFrameBorder, topborder = ps->o.topFrameBorder;
 	if (wm_get_fullscreen(ps, cw->wid_client))
@@ -1129,8 +1142,14 @@ clientwin_map(ClientWin *cw) {
 	if (cw->origin) {
 		free_damage(ps, &cw->damage);
 		cw->damage = XDamageCreate(ps->dpy, cw->src.window, XDamageReportDeltaRectangles);
-		if (cw->paneltype == WINTYPE_WINDOW)
-			XRenderSetPictureTransform(ps->dpy, cw->origin, &cw->mainwin->transform);
+		if (cw->paneltype == WINTYPE_WINDOW) {
+			XTransform transform = cw->mainwin->transform;
+			if (cw->tile_width > 0 && cw->mini.width > 0 && cw->mini.height > 0) {
+				transform.matrix[0][0] = XDoubleToFixed((double)cw->src.width / cw->mini.width);
+				transform.matrix[1][1] = XDoubleToFixed((double)cw->src.height / cw->mini.height);
+			}
+			XRenderSetPictureTransform(ps->dpy, cw->origin, &transform);
+		}
 	}
 
 	if (cw->shadow) {

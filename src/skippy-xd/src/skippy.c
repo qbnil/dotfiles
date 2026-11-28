@@ -951,7 +951,10 @@ anime(
 				: dlist_dup(mw->clientondesktop);
 		foreach_dlist (windows) {
 			ClientWin *cw = (ClientWin *) iter->data;
-			clientwin_move(cw, multiplier, xoff, yoff, timeslice);
+			float target = mtarget * (cw->preview_scale > 0 ? cw->preview_scale : 1.0f);
+			float window_scale = 1.0f + timeslice * (target - 1.0f);
+			mainwin_transform(mw, window_scale);
+			clientwin_move(cw, window_scale, xoff, yoff, timeslice);
 			clientwin_update2(cw);
 			clientwin_map(cw);
 		}
@@ -2006,12 +2009,14 @@ skippy_layout(MainWin *mw, Window leader)
 				cw->monitor = i;
 				cw->x *= mw->multiplier[i];
 				cw->y *= mw->multiplier[i];
+				cw->tile_width *= mw->multiplier[i];
+				cw->tile_height *= mw->multiplier[i];
 				displayed = dlist_add(displayed, cw);
 				// use src0 width/height for restoration later
 				if (cw->paneltype != WINTYPE_PANEL && cw->paneltype != WINTYPE_DESKTOP)
 					clientwin_update2(cw);
-				cw->src.width = cw->src0.width * mw->multiplier[i];
-				cw->src.height = cw->src0.height * mw->multiplier[i];
+				cw->src.width = MAX(1, cw->src0.width * mw->multiplier[i] * cw->preview_scale);
+				cw->src.height = MAX(1, cw->src0.height * mw->multiplier[i] * cw->preview_scale);
 			}
 			dlist_free(windows);
 		}

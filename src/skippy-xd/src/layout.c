@@ -45,10 +45,10 @@ sort_cw_by_position(dlist *dlist1, dlist *dlist2, void *data)
 	ClientWin *cw1 = (ClientWin *) dlist1->data;
 	ClientWin *cw2 = (ClientWin *) dlist2->data;
 
-	if (cw1->src.x != cw2->src.x)
-		return cw1->src.x < cw2->src.x ? -1 : 1;
 	if (cw1->src.y != cw2->src.y)
 		return cw1->src.y < cw2->src.y ? -1 : 1;
+	if (cw1->src.x != cw2->src.x)
+		return cw1->src.x < cw2->src.x ? -1 : 1;
 	if (cw1->wid_client != cw2->wid_client)
 		return cw1->wid_client < cw2->wid_client ? -1 : 1;
 	return 0;
@@ -61,66 +61,61 @@ static void layout_cosmos(dlist *windows,
 		MonitorCoord monitor,
 		unsigned int *total_width, unsigned int *total_height, int distance);
 
-/* Select the number of columns that gives the largest common preview scale.
- * Keep each window's aspect ratio and stable positional ordering. */
+/* Pack aspect-preserving previews into balanced rows with equal gaps.
+ * Rows have a common height, so windows are similarly sized without bars. */
 static void
 layout_smart(dlist *windows, MonitorCoord monitor,
         unsigned int *total_width, unsigned int *total_height, int distance)
 {
-    int count = 0, best_cols = 1;
-    float best_scale = 0;
+    int count = 0;
     foreach_dlist(dlist_first(windows)) count++;
     if (!count) { *total_width = *total_height = 1; return; }
     ClientWin **items = calloc(count, sizeof(*items));
     if (!items) { *total_width = *total_height = 1; return; }
     int i = 0;
     foreach_dlist(dlist_first(windows)) items[i++] = iter->data;
-    for (int cols = 1; cols <= count; cols++) {
-        int width = 0, height = 0;
-        for (int start = 0; start < count; start += cols) {
-            int roww = 0, rowh = 0, end = MIN(start + cols, count);
-            for (int j = start; j < end; j++) {
-                roww += items[j]->src.width;
-                rowh = MAX(rowh, items[j]->src.height);
+    int width = 1920;
+    int height = MAX(1, (int)(1920.0 * monitor.height / MAX(monitor.width, 1)));
+    int gap = MAX(0, distance), best_rows = 1;
+    double best_height = 0;
+    for (int rows = 1; rows <= count; rows++) {
+        double row_height = (double)(height - gap * (rows - 1)) / rows;
+        int start = 0;
+        for (int row = 0; row < rows; row++) {
+            int n = count / rows + (row < count % rows);
+            double ratios = 0;
+            for (int j = 0; j < n; j++) {
+                ClientWin *cw = items[start + j];
+                ratios += (double)MAX(cw->src0.width, 1) / MAX(cw->src0.height, 1);
             }
-            roww += (end - start - 1) * distance;
-            width = MAX(width, roww);
-            height += rowh;
-            if (start) height += distance;
+            row_height = fmin(row_height, (width - gap * (n - 1)) / ratios);
+            start += n;
         }
-        if (width <= 0 || height <= 0) continue;
-        float scale = fminf((float)monitor.width / width, (float)monitor.height / height);
-        if (scale > best_scale) { best_scale = scale; best_cols = cols; }
+        if (row_height > best_height) { best_height = row_height; best_rows = rows; }
     }
-    int width = 0, height = 0;
-    for (int start = 0; start < count; start += best_cols) {
-        int roww = 0, rowh = 0, end = MIN(start + best_cols, count);
-        for (int j = start; j < end; j++) {
-            roww += items[j]->src.width;
-            rowh = MAX(rowh, items[j]->src.height);
+    int rowheight = MAX(1, (int)floor(best_height));
+    int start = 0, y = 0, widest = 1;
+    for (int row = 0; row < best_rows; row++) {
+        int n = count / best_rows + (row < count % best_rows);
+        int rowwidth = gap * (n - 1);
+        for (int j = 0; j < n; j++) {
+            ClientWin *cw = items[start + j];
+            cw->preview_scale = (float)rowheight / MAX(cw->src0.height, 1);
+            rowwidth += MAX(1, (int)(cw->src0.width * cw->preview_scale));
         }
-        roww += (end - start - 1) * distance;
-        width = MAX(width, roww);
-        height += rowh + (start ? distance : 0);
+        widest = MAX(widest, rowwidth);
+        int x = (width - rowwidth) / 2;
+        for (int j = 0; j < n; j++) {
+            ClientWin *cw = items[start + j];
+            cw->x = x; cw->y = y;
+            cw->tile_width = cw->tile_height = 0;
+            x += MAX(1, (int)(cw->src0.width * cw->preview_scale)) + gap;
+        }
+        start += n; y += rowheight + gap;
     }
-    int y = 0;
-    for (int start = 0; start < count; start += best_cols) {
-        int roww = 0, rowh = 0, end = MIN(start + best_cols, count);
-        for (int j = start; j < end; j++) {
-            roww += items[j]->src.width;
-            rowh = MAX(rowh, items[j]->src.height);
-        }
-        roww += (end - start - 1) * distance;
-        int x = (width - roww) / 2;
-        for (int j = start; j < end; j++) {
-            items[j]->x = x;
-            items[j]->y = y + (rowh - items[j]->src.height) / 2;
-            x += items[j]->src.width + distance;
-        }
-        y += rowh + distance;
-    }
-    *total_width = MAX(width, 1);
-    *total_height = MAX(height, 1);
+    /* Coordinates are centered within the monitor-proportional canvas. */
+    *total_width = width;
+    *total_height = MAX(1, y - gap);
     free(items);
 }
 
@@ -133,6 +128,11 @@ layout_run(MainWin *mw, dlist *windows,
 		unsigned int *total_width, unsigned int *total_height)
 {
 	if (!windows) return;
+	foreach_dlist(dlist_first(windows)) {
+		ClientWin *cw = iter->data;
+		cw->preview_scale = 1.0f;
+		cw->tile_width = cw->tile_height = 0;
+	}
 	if (layout == LAYOUT_COSMOS) {
 		/* `desktops = -1` shows every tag at once: the windows are already
 		 * in one coordinate space, so there is no virtual desktop grid to

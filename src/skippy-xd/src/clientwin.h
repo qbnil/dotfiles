@@ -55,6 +55,8 @@ struct _clientwin_t {
 	Picture origin, destination, shadow;
 	Damage damage;
 	float factor;
+	float preview_scale; /* per-window normalization for compact previews */
+	int tile_width, tile_height; /* final equal-sized preview tile; 0 outside grid */
 
 	bool focused;
 	bool multiselect;
