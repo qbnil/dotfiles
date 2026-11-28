@@ -141,8 +141,27 @@ def obsidian():
         query = urllib.parse.urlencode({'vault': vault.name, 'file': picked}, quote_via=urllib.parse.quote)
         run('xdg-open', 'obsidian://open?' + query)
 
+def layouts():
+    choices = {
+        '[]=  Tiling': ('t', 0),
+        '><>  Floating': ('f', 0),
+        '[M]  Monocle': ('m', 0),
+        '[G]  Grid': ('g', 0),
+        '[H]  Horizontal strip': ('e', 0),
+        '[V]  Vertical strip': ('r', 0),
+        '[T]  Bottom stack': ('t', 5),
+        '[C]  Centered master': ('t', 6),
+    }
+    choice = menu('Window layout', list(choices))
+    if choice not in choices: return
+    key, cycles = choices[choice]
+    # Start from a known layout before cycling to layouts without direct keys.
+    subprocess.run(['xdotool', 'key', '--clearmodifiers', 'super+' + key], check=False)
+    for _ in range(cycles):
+        subprocess.run(['xdotool', 'key', '--clearmodifiers', 'super+ctrl+period'], check=False)
+
 def main():
-    modes = ['󰸉  Wallpaper', '󰖩  Network', '󰂯  Bluetooth', '󰅍  Clipboard', '󰹑  Screenshot', '󰄡  Android MTP', '  Power', '󰌌  Keyboard layout', '󰆍  Terminal', '󰏘  Launcher style', '󰖯  Window switcher', '󰌾  Passwords', '󰠮  Obsidian', '󰍉  Web search', '󰑴  Academic search', '󰓅  Processes']
+    modes = ['󰸉  Wallpaper', '󰖩  Network', '󰂯  Bluetooth', '󰅍  Clipboard', '󰹑  Screenshot', '󰄡  Android MTP', '  Power', '󰌌  Keyboard layout', '󰆍  Terminal', '󰏘  Launcher style', '󰖯  Window switcher', '󰕰  Window layout', '󰌾  Passwords', '󰠮  Obsidian', '󰍉  Web search', '󰑴  Academic search', '󰓅  Processes']
     choice = menu('Applets', modes)
     if not choice: return
     if choice.endswith('Wallpaper'): run('wallpapermenu')
@@ -158,6 +177,7 @@ def main():
     elif choice.endswith('Terminal'): terminals()
     elif choice.endswith('Launcher style'): styles()
     elif choice.endswith('Window switcher'): run(*(BASE + ['-show', 'window']))
+    elif choice.endswith('Window layout'): layouts()
     elif choice.endswith('Passwords'): password()
     elif choice.endswith('Obsidian'): obsidian()
     elif choice.endswith('Academic search'): search('sc')

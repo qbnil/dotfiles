@@ -164,7 +164,6 @@ launcher_item_app = nvim.desktop
 launcher_item_app = /usr/share/applications/virt-manager.desktop
 launcher_item_app = /usr/share/applications/org.wireshark.Wireshark.desktop
 launcher_item_app = /usr/share/applications/org.gnome.Meld.desktop
-launcher_item_app = /usr/share/applications/org.flameshot.Flameshot.desktop
 launcher_item_app = yazi.desktop
 launcher_item_app = rmpc.desktop
 launcher_item_app = /usr/share/applications/okularApplication_pdf.desktop
@@ -174,6 +173,7 @@ launcher_item_app = ai.storyteller.gridcraft.desktop
 launcher_item_app = ai.storyteller.wordcraft.desktop
 launcher_item_app = ai.storyteller.filmcraft.desktop
 launcher_item_app = ai.storyteller.photocraft.desktop
+launcher_item_app = ai.storyteller.deckcraft.desktop
 
 #-------------------------------------
 # Separators
